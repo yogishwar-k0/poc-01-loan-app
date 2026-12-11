@@ -157,6 +157,12 @@ h1,h2,h3{letter-spacing:-0.015em;}
 [data-testid="stMetricDelta"]{color:var(--muted) !important;background:none !important;padding:0 !important;}
 [data-testid="stMetricDelta"] svg{display:none;}
 .stButton button,.stFormSubmitButton button,.stDownloadButton button{font-weight:550;}
+/* Tertiary sidebar buttons act as a list of links (e.g. sample questions): left-aligned, quiet. */
+[data-testid="stSidebar"] .stButton button[kind="tertiary"]{justify-content:flex-start;text-align:left;
+font-weight:450;color:var(--text-2);padding:6px 8px;border-radius:8px;}
+[data-testid="stSidebar"] .stButton button[kind="tertiary"]:hover{background:var(--hover);color:var(--text);}
+[data-testid="stSidebar"] .stButton button[kind="tertiary"] p{text-align:left;}
+[data-testid="stSidebar"] .stButton button[kind="tertiary"] > div{width:100%;justify-content:flex-start;}
 .lams-eyebrow,.lams-label{font-size:12px;font-weight:550;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;}
 .lams-header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin:0 0 8px;}
 .lams-header h1{font-size:1.75rem;font-weight:600;letter-spacing:-.02em;margin:4px 0 0;padding:0;line-height:1.25;}

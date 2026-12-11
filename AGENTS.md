@@ -16,7 +16,7 @@
 | **Python Runtime** | **Python 3.11 – 3.14 ONLY** (**NEVER Python 3.15+**, due to Pydantic, ChromaDB, `grpcio`, and C-extension wheel compatibility). Each laptop builds its own local venv with whichever of `py -3.12` / `py -3.13` / `py -3.14` is installed there (never `py -3.15`, even if present). Dependency pins in `requirements.txt` must stay wide enough to install cleanly on all of 3.12–3.14. |
 | **Phase 1 Backend** | **FastAPI**, **SQLAlchemy 2.0**, **SQLite** (`check_same_thread=False` + `PRAGMA foreign_keys=ON`), Pydantic v2 (`email-validator`), JWT (`python-jose[cryptography]`, `HS256`, 24h expiry), `bcrypt` |
 | **Phase 1 Frontends** | **React** (primary UI on `http://localhost:3000`, Axios + `react-router-dom`) + **Streamlit** (secondary UI on `http://localhost:8501`) |
-| **Phase 2 RAG** | **LangChain** (`langchain`, `langchain-core`, `langchain-community`, `langchain-text-splitters`, `langchain-chroma`, `langchain-google-genai`), **ChromaDB** (`./chroma_db`), **Gemini 2.0 Flash** (`gemini-2.0-flash` + `models/text-embedding-004`), **Streamlit** |
+| **Phase 2 RAG** | **LangChain 1.x** (`langchain`, `langchain-core`, `langchain-community`, `langchain-text-splitters`, `langchain-chroma`, `langchain-google-genai` 4.x), **ChromaDB** (`./chroma_db`), **Gemini** via `GEMINI_MODEL` / `EMBEDDING_MODEL` (default `gemini-3.5-flash-lite` + `models/gemini-embedding-001`; the spec's `gemini-2.0-flash` and `text-embedding-004` have been retired by Google), **Streamlit** |
 | **Phase 3 Agent** | **LangChain** ReAct Agent (`create_react_agent`, `AgentExecutor`, `@tool`), live Phase 1 REST API + Phase 2 RAG tools, summarization chain |
 | **Phase 4 MCP + Chat** | **FastMCP** (`fastmcp` server exposing 6 tools) + LangChain `BaseTool` / `StructuredTool` adaptation + stateful **Streamlit** chat interface |
 | **Phase 5 Multi-Agent** | **LangGraph** (`StateGraph`, `END`, Supervisor conditional routing across 4 `@traceable` specialized underwriting agents) |
@@ -112,11 +112,13 @@ poc-01-loan-app/
 │   └── assets/                      # logo.svg, mark.svg (st.logo / page icon)
 │
 ├── rag/                             # PHASE 2: RAG Pipeline & Chatbot
-│   ├── __init__.py
+│   ├── __init__.py                  # Puts repo root + backend/ on sys.path (reuses Phase 1 logging/OTel)
+│   ├── config.py                    # Call-time env helpers: models, CHROMA_PERSIST_DIR, TOP_K, chunking
+│   ├── store.py                     # get_embeddings(), get_vectorstore()
 │   ├── user_manual.md               # 13-section Loan Application Management System User Manual
 │   ├── ingest.py                    # ingest_manual(manual_path="rag/user_manual.md") -> int
 │   ├── rag_chain.py                 # build_rag_chain() -> (chain, retriever); @traceable answer_question(...)
-│   └── chatbot.py                   # Streamlit RAG Q&A UI with source excerpts & sample questions
+│   └── chatbot.py                   # Streamlit RAG Q&A UI (ui_kit) with source excerpts & sample questions
 │
 ├── agent/                           # PHASE 3: Context-Engineered ReAct Agent + Live API Tools
 │   ├── __init__.py
@@ -325,7 +327,7 @@ Use `HTTPBearer(auto_error=False)` in `get_current_user`: if `credentials is Non
 ### 5.1 RAG Pipeline Parameters & Functions
 - **Corpus File:** `rag/user_manual.md` (must contain the full 13-section manual below so `RecursiveCharacterTextSplitter(chunk_size=512, chunk_overlap=50)` produces **>= 20 chunks** and every chunk is `<= 600` chars).
 - **Chunking:** `RecursiveCharacterTextSplitter(chunk_size=int(os.getenv("CHUNK_SIZE", 512)), chunk_overlap=int(os.getenv("CHUNK_OVERLAP", 50)), separators=["\n\n", "\n", ". ", " ", ""])`.
-- **Embeddings:** `GoogleGenerativeAIEmbeddings(model="models/text-embedding-004", google_api_key=os.getenv("GOOGLE_API_KEY"))`.
+- **Embeddings:** `GoogleGenerativeAIEmbeddings(model=os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-001"), google_api_key=os.getenv("GOOGLE_API_KEY"))`. The spec's `models/text-embedding-004` now returns 404. Chat uses `os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")`, because `gemini-2.0-flash` is retired. Span attributes `rag.embedding_model` / `rag.model` carry the configured names.
 - **Vector Store:** `Chroma(collection_name="poc_01_loan_manual", embedding_function=embeddings, persist_directory=os.getenv("CHROMA_PERSIST_DIR", "./chroma_db"))`.
   - Deduplication: pass deterministic IDs `ids=[f"chunk_{i}" for i in range(len(chunks))]` to `vectorstore.add_documents(chunks, ids=ids)` so running `ingest_manual()` twice never duplicates vectors.
 - **Required Functions:**
@@ -622,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Phase 1 COMPLETE (20/20 tests passing) — ready to start Phase 2*
+- **Current Status:** *Phase 2 CODE COMPLETE: 2/20 verified on the work laptop, 18/20 awaiting a run where Gemini is reachable (personal laptop or Infosec exception)*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -640,11 +642,32 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
   - **Known non-blocking warning:** the starlette TestClient emits `StarletteDeprecationWarning` (it suggests `httpx2`). Tests are unaffected.
   - **UI redesign (2026-12-11, Claude Opus 5.5, work laptop):** Both Phase 1 frontends were redesigned to the §12 design language. API integrations and every Phase 1 capability are unchanged. React now has a sidebar shell, status tabs with counts and a date-range filter, a detail progress stepper, a document checklist per loan type, and a dashboard share bar. Streamlit was rebuilt on `st.navigation` using the new shared `ui_kit/` package. `npm run build` passes. Both UIs were screenshot-checked at 1440px (React also at 390px) against a seeded API, with no console errors or Streamlit exceptions.
   - **Windows latency fix:** `API_BASE_URL` in `.env.example` is now `http://127.0.0.1:8000/api/v1`. With `localhost`, Python's `requests` tries IPv6 `::1` first and waits about 2 s per call before falling back to uvicorn's IPv4 socket. This affects the Streamlit UIs and the Phase 3–5 API tools. Code defaults are unchanged.
-- **Next Step (Phase 2 — RAG):**
-  1. Add Phase 2 dependencies (LangChain, `langchain-chroma`, `langchain-google-genai`, `chromadb`, `langsmith`) to root `requirements.txt`. Set `PHASE=2` and `LANGCHAIN_PROJECT=AI-Readiness-POC-01-P2` in your local `.env`, and make sure `GOOGLE_API_KEY` and `LANGCHAIN_API_KEY` are set.
-  2. Write `rag/user_manual.md` (13 sections per §5.2), `rag/ingest.py`, `rag/rag_chain.py`, `rag/chatbot.py`. Reuse `app.utils.logging_config` / `app.utils.otel_config` for logs and spans (they are importable from the repo root via `pytest.ini`).
-  3. Implement `tests/phase2/` (20 cases) and pass `pytest tests/phase2/ -v --junitxml=results/phase2-results.xml` together with the Phase 1 regression suite.
-  4. Build `rag/chatbot.py` on `ui_kit` (§12). Add the repo root to `sys.path`, call `apply_theme()`, use `page_header` / `card`, show sources in `st.expander`, and put sample questions in the sidebar.
+  - **Phase 2 (2026-12-11, Claude Opus 5.5, work laptop, Python 3.14.10):**
+    - `requirements.txt` now includes the Phase 2 stack with `>=` floors. Spec 2024 pins have no 3.14 wheels; installed versions were `langchain` 1.6, `langchain-google-genai` 4.6, `chromadb` 1.5, `langsmith` 0.16.
+    - `rag/`:
+      - `config.py`: call-time env helpers.
+      - `store.py`: shared embeddings and Chroma factories.
+      - `user_manual.md`: the verbatim 13-section manual. It splits into 34 chunks, the largest 507 chars.
+      - `ingest.py`: deterministic `chunk_{i}` IDs; stale IDs are deleted on re-run.
+      - `rag_chain.py`:
+        - `SafeRetriever` returns `[]` for a blank query without calling the embedder.
+        - The chain accepts either a question string, or `{"question", "docs"}` so `answer_question` retrieves only once.
+        - The prompt is grounded, with the exact helpdesk fallback.
+        - `@traceable(..., project_name="AI-Readiness-POC-01-P2")`.
+        - Spans `rag.retrieve` / `rag.generate`; log events `question_received` / `retrieval_complete` / `question_answered` / `llm_error`.
+      - `chatbot.py`: built on `ui_kit`. Sample questions really get answered (the spec's sample only appended them to history). Sources appear in an expander, the knowledge-base-empty state is handled, and the caches are keyed on settings.
+    - `tests/phase2/` holds 20 cases. `conftest.py` pins the LangSmith project, ingests once if the collection is empty, and polls LangSmith for runs. Network tests skip only when the API keys are missing.
+    - **Model change:** Google retired `gemini-2.0-flash` and `text-embedding-004`, so both now 404. The defaults and `.env.example` use `gemini-3.5-flash-lite` (0.6–1.1 s warm) and `models/gemini-embedding-001`. `gemini-3.7/3.8-flash` work too but were returning 503 (overloaded) at the time. Chat retries 503s 6 times by default.
+    - **`pip-system-certs` removed:** it recursed infinitely inside `truststore` alongside `httpx2`. `httpx2` and pip 24.2+ already trust the Windows store. `SETUP.md` updated.
+    - **Verification on the work laptop:**
+      - `pytest tests/phase1 tests/phase2` gives 22 passed: 20 from Phase 1 plus ING-01 and ING-02. The other 18 fail only because Wipro Zscaler blocks `generativelanguage.googleapis.com` (category "Generative AI and ML Applications"); LangSmith is reachable.
+      - An offline harness with fake embeddings and a fake chat model confirmed: ingest dedup (34→34), all 5 spans, k=4, empty-query guard, `chain.invoke(str)`, the `answer_question` contract and `question_answered` fields.
+      - Streamlit `AppTest` confirmed the chatbot's sample click, typed input, sources and empty-KB warning. A screenshot check against §12 was also done.
+- **Next Step (finish Phase 2 on the personal laptop, or here once the Infosec exception is approved):**
+  1. `git pull`, then `pip install -r requirements.txt`, then `pip uninstall -y pip-system-certs`. In `.env`, set `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=models/gemini-embedding-001`, `PHASE=2` and `LANGCHAIN_PROJECT=AI-Readiness-POC-01-P2`, plus both API keys.
+  2. `python rag\ingest.py`, then `pytest tests\phase1 tests\phase2 -v --junitxml=results\phase2-results.xml`. The target is 40/40. Generation tests are real LLM calls: re-run a single flaky failure before changing code (spec note). If a model returns 503, switch `GEMINI_MODEL` to another available flash model.
+  3. Smoke-test `streamlit run rag\chatbot.py` with the 5 sample questions and an out-of-scope question ("capital of France").
+  4. Update this section and commit. Then Phase 3 (§6) starts. Its `search_loan_policy` tool reuses `build_rag_chain()` + `answer_question()`.
 
 ---
 

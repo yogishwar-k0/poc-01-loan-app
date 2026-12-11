@@ -32,8 +32,10 @@ cd poc-01-loan-app
 py -3.14 -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-# Corporate networks with TLS inspection: make pip trust the Windows cert store
-pip install pip-system-certs
+# Do NOT install pip-system-certs. pip (24.2+) and httpx2 (used by google-genai and langsmith)
+# already trust the Windows certificate store, and pip-system-certs makes every Gemini/LangSmith
+# HTTPS call fail with infinite recursion inside truststore. If it is installed:
+#   pip uninstall -y pip-system-certs
 
 # 2. Create local .env from template and add your API keys
 Copy-Item .env.example .env
@@ -51,6 +53,7 @@ if (Test-Path frontend\package.json) { Push-Location frontend; npm install; Pop-
 ```powershell
 git pull origin main
 .\venv\Scripts\Activate.ps1    # or .\.venv\Scripts\Activate.ps1, whichever this laptop uses
+pip uninstall -y pip-system-certs 2>$null   # see section 2: it breaks Gemini/LangSmith HTTPS calls
 
 # Refresh dependencies if updated
 if (Test-Path requirements.txt) { pip install -r requirements.txt }
@@ -81,10 +84,13 @@ pytest tests\phase1\ -v --junitxml=results\phase1-results.xml
 ```
 
 ### Phase 2 — RAG Q&A Chatbot
+Needs `GOOGLE_API_KEY` and `LANGCHAIN_API_KEY` in `.env` and direct access to `generativelanguage.googleapis.com`.
+The Wipro work laptop's Zscaler policy blocks the "Generative AI and ML Applications" category, so run Phase 2 on
+the personal laptop (or after an Infosec exception is approved).
 ```powershell
-python rag\ingest.py
-streamlit run rag\chatbot.py
-pytest tests\phase2\ -v --junitxml=results\phase2-results.xml
+python rag\ingest.py                 # embeds the manual into .\chroma_db (re-runnable, no duplicates)
+streamlit run rag\chatbot.py         # http://localhost:8501
+pytest tests\phase1 tests\phase2 -v --junitxml=results\phase2-results.xml
 ```
 
 ### Phase 3 — Context-Aware Agent + Live API Tools
