@@ -1,21 +1,31 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsApi, errorMessage } from '../services/api';
-import { LOAN_TYPES, STATUSES, formatDate, formatINR, label } from '../constants';
+import { ChevronLeft, ChevronRight, FilePlus2, Inbox, SearchX, X } from 'lucide-react';
+import { applicationsApi, dashboardApi, errorMessage } from '../services/api';
+import { LOAN_TYPES, STATUSES, formatDay, formatINR, formatTenure, label } from '../constants';
 import StatusBadge from './StatusBadge';
+import { Alert, EmptyState, PageHeader, SkeletonRows } from './ui';
 
 const PAGE_SIZE = 20;
+const COLUMNS = 6;
 
 export default function ApplicationList() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const status = params.get('status') || '';
   const loanType = params.get('loan_type') || '';
+  const dateFrom = params.get('date_from') || '';
+  const dateTo = params.get('date_to') || '';
   const page = Number(params.get('page')) || 1;
 
   const [data, setData] = useState(null);
+  const [counts, setCounts] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    dashboardApi.summary().then(setCounts).catch(() => setCounts(null));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,17 +34,19 @@ export default function ApplicationList() {
     const query = { page, limit: PAGE_SIZE };
     if (status) query.status = status;
     if (loanType) query.loan_type = loanType;
+    if (dateFrom) query.date_from = dateFrom;
+    if (dateTo) query.date_to = dateTo;
     applicationsApi
       .list(query)
       .then((result) => !cancelled && setData(result))
       .catch((err) => !cancelled && setError(errorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
-  }, [status, loanType, page]);
+  }, [status, loanType, dateFrom, dateTo, page]);
 
-  const setFilter = (key) => (e) => {
+  const setFilter = (key, value) => {
     const next = new URLSearchParams(params);
-    if (e.target.value) next.set(key, e.target.value);
+    if (value) next.set(key, value);
     else next.delete(key);
     next.delete('page');
     setParams(next);
@@ -46,75 +58,124 @@ export default function ApplicationList() {
     setParams(next);
   };
 
-  const filtered = Boolean(status || loanType);
+  const filtered = Boolean(status || loanType || dateFrom || dateTo);
+  const secondaryFiltered = Boolean(loanType || dateFrom || dateTo);
   const totalPages = data ? Math.max(1, Math.ceil(data.total_count / PAGE_SIZE)) : 1;
+  const first = data ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const last = data ? Math.min(page * PAGE_SIZE, data.total_count) : 0;
+
+  const tabs = [{ value: '', text: 'All', count: counts?.total_applications },
+    ...STATUSES.map((s) => ({ value: s, text: label(s), count: counts?.by_status?.[s] ?? 0 }))];
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2>Applications</h2>
-          <p className="muted">Review and track every loan application.</p>
-        </div>
-        <Link to="/applications/new" className="button primary">New application</Link>
+      <PageHeader
+        title="Applications"
+        description="Review, filter and open any loan application."
+        actions={(
+          <Link to="/applications/new" className="button primary">
+            <FilePlus2 size={16} strokeWidth={1.75} aria-hidden />New application
+          </Link>
+        )}
+      />
+
+      <div className="tabs" role="tablist" aria-label="Filter by status">
+        {tabs.map((t) => (
+          <button
+            key={t.value || 'all'}
+            role="tab"
+            aria-selected={status === t.value}
+            className={`tab${status === t.value ? ' active' : ''}`}
+            onClick={() => setFilter('status', t.value)}
+          >
+            {t.value && <span className={`dot dot-${t.value}`} aria-hidden />}
+            {t.text}
+            {counts && <span className="tab-count">{t.count}</span>}
+          </button>
+        ))}
       </div>
 
-      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}
-
-      <div className="card">
-        <div className="toolbar">
-          <select value={status} onChange={setFilter('status')} aria-label="Filter by status">
-            <option value="">All statuses</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-          </select>
-          <select value={loanType} onChange={setFilter('loan_type')} aria-label="Filter by loan type">
-            <option value="">All loan types</option>
-            {LOAN_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
-          </select>
-          {filtered && <button className="ghost btn-sm" onClick={() => setParams({})}>Clear</button>}
-          {data && <span className="count">{data.total_count} result{data.total_count === 1 ? '' : 's'}</span>}
+      <div className="filter-bar">
+        <select value={loanType} onChange={(e) => setFilter('loan_type', e.target.value)} aria-label="Loan type">
+          <option value="">All loan types</option>
+          {LOAN_TYPES.map((t) => <option key={t} value={t}>{label(t)} loan</option>)}
+        </select>
+        <div className="date-range">
+          <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setFilter('date_from', e.target.value)} aria-label="Submitted from" />
+          <span className="subtle">to</span>
+          <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setFilter('date_to', e.target.value)} aria-label="Submitted to" />
         </div>
+        {secondaryFiltered && (
+          <button className="ghost sm" onClick={() => setParams(status ? { status } : {})}>
+            <X size={14} aria-hidden />Clear filters
+          </button>
+        )}
+      </div>
 
-        {loading ? (
-          <div className="spinner" aria-label="Loading" />
-        ) : data && data.items.length === 0 ? (
-          <div className="empty">
-            <h3>{filtered ? 'No matching applications' : 'No applications yet'}</h3>
-            <p className="muted">{filtered ? 'Try a different filter.' : 'Submitted applications will appear here.'}</p>
-            {!filtered && <Link to="/applications/new" className="button">Create the first one</Link>}
-          </div>
-        ) : data && (
-          <>
+      {error && <Alert>{error}</Alert>}
+
+      <div className={`card table-card${loading && data ? ' is-refreshing' : ''}`}>
+        {data && data.items.length === 0 && !loading ? (
+          filtered ? (
+            <EmptyState icon={SearchX} title="No applications match these filters"
+              action={<button onClick={() => setParams({})}>Reset filters</button>}>
+              Try another status, loan type or date range.
+            </EmptyState>
+          ) : (
+            <EmptyState icon={Inbox} title="No applications yet"
+              action={<Link to="/applications/new" className="button primary">Create the first application</Link>}>
+              New applications start in Submitted and appear here.
+            </EmptyState>
+          )
+        ) : (
+          <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
-                  <th>ID</th><th>Applicant</th><th>Type</th><th className="num">Amount</th>
-                  <th>Status</th><th>Submitted</th>
+                  <th>Applicant</th>
+                  <th className="hide-sm">Loan</th>
+                  <th className="num">Amount</th>
+                  <th className="num hide-sm">Tenure</th>
+                  <th>Status</th>
+                  <th className="hide-sm">Submitted</th>
                 </tr>
               </thead>
-              <tbody>
-                {data.items.map((app) => (
-                  <tr key={app.id} className="clickable" onClick={() => navigate(`/applications/${app.id}`)}>
-                    <td className="id">#{app.id}</td>
-                    <td className="primary-cell">{app.applicant_name || `Applicant #${app.applicant_id}`}</td>
-                    <td className="muted">{label(app.loan_type)}</td>
-                    <td className="num">{formatINR(app.amount_requested)}</td>
-                    <td><StatusBadge status={app.status} /></td>
-                    <td className="muted">{formatDate(app.submitted_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
+              {!data ? <SkeletonRows columns={COLUMNS} /> : (
+                <tbody>
+                  {data.items.map((app) => (
+                    <tr key={app.id} className="clickable" onClick={() => navigate(`/applications/${app.id}`)}>
+                      <td>
+                        <Link to={`/applications/${app.id}`} className="row-title" onClick={(e) => e.stopPropagation()}>
+                          {app.applicant_name || `Applicant #${app.applicant_id}`}
+                        </Link>
+                        <div className="row-sub">#{app.id} · {app.purpose}</div>
+                      </td>
+                      <td className="muted hide-sm">{label(app.loan_type)}</td>
+                      <td className="num strong">{formatINR(app.amount_requested)}</td>
+                      <td className="num muted hide-sm">{formatTenure(app.tenure_months)}</td>
+                      <td><StatusBadge status={app.status} /></td>
+                      <td className="muted nowrap hide-sm">{formatDay(app.submitted_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              )}
             </table>
-            {totalPages > 1 && (
-              <div className="pagination">
-                <span>Page {page} of {totalPages}</span>
-                <div className="pager">
-                  <button className="btn-sm" disabled={page <= 1} onClick={() => goToPage(page - 1)}>Previous</button>
-                  <button className="btn-sm" disabled={page >= totalPages} onClick={() => goToPage(page + 1)}>Next</button>
-                </div>
-              </div>
-            )}
-          </>
+          </div>
+        )}
+
+        {data && data.total_count > 0 && (
+          <div className="pagination">
+            <span>{first}–{last} of {data.total_count}</span>
+            <div className="pager">
+              <button className="icon-button bordered" disabled={page <= 1} onClick={() => goToPage(page - 1)} aria-label="Previous page">
+                <ChevronLeft size={16} />
+              </button>
+              <span className="page-indicator">Page {page} of {totalPages}</span>
+              <button className="icon-button bordered" disabled={page >= totalPages} onClick={() => goToPage(page + 1)} aria-label="Next page">
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </>

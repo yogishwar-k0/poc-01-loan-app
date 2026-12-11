@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { FilePlus2, Files, LayoutDashboard, LogOut } from 'lucide-react';
 import { authStorage } from './services/api';
 import { label } from './constants';
 import LoginRegister from './components/LoginRegister';
@@ -15,6 +16,12 @@ function RequireAuth({ user, children }) {
 
 const initials = (name = '') =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') || '?';
+
+const NAV = [
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+  { to: '/applications', label: 'Applications', icon: Files, end: true },
+  { to: '/applications/new', label: 'New application', icon: FilePlus2 },
+];
 
 export default function App() {
   const navigate = useNavigate();
@@ -36,32 +43,39 @@ export default function App() {
   }
 
   return (
-    <>
-      <header className="topbar">
+    <div className="shell">
+      <aside className="sidebar">
         <Brand />
-        <nav className="nav">
-          <NavLink to="/applications" end>Applications</NavLink>
-          <NavLink to="/applications/new">New application</NavLink>
-          <NavLink to="/dashboard">Dashboard</NavLink>
+        <nav className="nav" aria-label="Main">
+          {NAV.map(({ to, label: text, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end}>
+              <Icon size={17} strokeWidth={1.75} aria-hidden />
+              <span>{text}</span>
+            </NavLink>
+          ))}
         </nav>
-        <div className="user-menu">
-          <span className="avatar">{initials(user.name)}</span>
+        <div className="sidebar-user">
+          <span className="avatar" aria-hidden>{initials(user.name)}</span>
           <span className="user-meta">
-            <span>{user.name}</span>
-            <span className="small">{label(user.role)}</span>
+            <span className="user-name">{user.name}</span>
+            <span className="user-role">{label(user.role)}</span>
           </span>
-          <button className="ghost btn-sm" onClick={logout}>Log out</button>
+          <button className="icon-button" onClick={logout} title="Log out" aria-label="Log out">
+            <LogOut size={16} strokeWidth={1.75} />
+          </button>
         </div>
-      </header>
-      <main className="container">
-        <Routes>
-          <Route path="/applications" element={<RequireAuth user={user}><ApplicationList /></RequireAuth>} />
-          <Route path="/applications/new" element={<RequireAuth user={user}><ApplicationForm /></RequireAuth>} />
-          <Route path="/applications/:id" element={<RequireAuth user={user}><ApplicationDetail /></RequireAuth>} />
-          <Route path="/dashboard" element={<RequireAuth user={user}><Dashboard /></RequireAuth>} />
-          <Route path="*" element={<Navigate to="/applications" replace />} />
-        </Routes>
+      </aside>
+      <main className="main">
+        <div className="container">
+          <Routes>
+            <Route path="/applications" element={<RequireAuth user={user}><ApplicationList /></RequireAuth>} />
+            <Route path="/applications/new" element={<RequireAuth user={user}><ApplicationForm /></RequireAuth>} />
+            <Route path="/applications/:id" element={<RequireAuth user={user}><ApplicationDetail /></RequireAuth>} />
+            <Route path="/dashboard" element={<RequireAuth user={user}><Dashboard /></RequireAuth>} />
+            <Route path="*" element={<Navigate to="/applications" replace />} />
+          </Routes>
+        </div>
       </main>
-    </>
+    </div>
   );
 }

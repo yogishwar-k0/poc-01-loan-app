@@ -1,14 +1,38 @@
-# Minimal light theme matching the React frontend.
+# LAMS Streamlit theme. Shared by every Streamlit UI in this repo (Phases 1-5), as long as you
+# run `streamlit run ...` from the repo root. Tokens mirror frontend/src/styles.css; call
+# ui_kit.apply_theme() in the app for the Inter font face and component styles. See AGENTS.md section 12.
 [theme]
 base = "light"
-primaryColor = "#4f46e5"
-backgroundColor = "#fafafa"
-secondaryBackgroundColor = "#f4f4f5"
-textColor = "#18181b"
-font = "sans serif"
-borderColor = "#e4e4e7"
-baseRadius = "medium"
+primaryColor = "#16181d"
+backgroundColor = "#f6f5f2"
+secondaryBackgroundColor = "#faf9f7"
+textColor = "#16181d"
+linkColor = "#16181d"
+borderColor = "#e6e3dd"
+dataframeBorderColor = "#efede8"
+dataframeHeaderBackgroundColor = "#faf9f7"
 showWidgetBorder = true
+baseRadius = "8px"
+buttonRadius = "8px"
+baseFontSize = 14
+font = "Inter, 'Segoe UI', system-ui, sans-serif"
+headingFontWeights = [600, 600, 600]
+headingFontSizes = ["1.75rem", "1.1rem", "1rem"]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+
+# Built-in palette mapped to the five application statuses, so native
+# :blue-badge[...] / :orange-badge[...] etc. match the React status colours.
+blueColor = "#4a90d9"
+orangeColor = "#c08308"
+greenColor = "#1f7a4d"
+redColor = "#b42318"
+violetColor = "#6a3fa0"
+grayColor = "#5b5f68"
+
+[theme.sidebar]
+backgroundColor = "#faf9f7"
+secondaryBackgroundColor = "#ffffff"
 
 [client]
 toolbarMode = "minimal"

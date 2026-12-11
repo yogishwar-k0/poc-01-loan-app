@@ -13,7 +13,7 @@
 
 | Component | Mandatory Technology & Version Rules |
 |---|---|
-| **Python Runtime** | **Python 3.11 – 3.14 ONLY** (**NEVER Python 3.15+**, due to Pydantic, ChromaDB, `grpcio`, and C-extension wheel compatibility) |
+| **Python Runtime** | **Python 3.11 – 3.14 ONLY** (**NEVER Python 3.15+**, due to Pydantic, ChromaDB, `grpcio`, and C-extension wheel compatibility). Each laptop builds its own local venv with whichever of `py -3.12` / `py -3.13` / `py -3.14` is installed there (never `py -3.15`, even if present). Dependency pins in `requirements.txt` must stay wide enough to install cleanly on all of 3.12–3.14. |
 | **Phase 1 Backend** | **FastAPI**, **SQLAlchemy 2.0**, **SQLite** (`check_same_thread=False` + `PRAGMA foreign_keys=ON`), Pydantic v2 (`email-validator`), JWT (`python-jose[cryptography]`, `HS256`, 24h expiry), `bcrypt` |
 | **Phase 1 Frontends** | **React** (primary UI on `http://localhost:3000`, Axios + `react-router-dom`) + **Streamlit** (secondary UI on `http://localhost:8501`) |
 | **Phase 2 RAG** | **LangChain** (`langchain`, `langchain-core`, `langchain-community`, `langchain-text-splitters`, `langchain-chroma`, `langchain-google-genai`), **ChromaDB** (`./chroma_db`), **Gemini 2.0 Flash** (`gemini-2.0-flash` + `models/text-embedding-004`), **Streamlit** |
@@ -85,21 +85,31 @@ poc-01-loan-app/
 │       ├── test_api/
 │       └── test_db/
 │
-├── frontend/                        # PHASE 1: Mandatory React Primary Frontend (Port 3000)
-│   ├── package.json
+├── frontend/                        # PHASE 1: Mandatory React Primary Frontend (Port 3000, Vite)
+│   ├── package.json                 # + lucide-react (icons), @fontsource-variable/inter (self-hosted font)
 │   └── src/
-│       ├── App.jsx
+│       ├── App.jsx                  # Sidebar app shell + routes
+│       ├── styles.css               # Design tokens + all component styles (see §12)
+│       ├── constants.js             # Enums, REQUIRED_DOCS, INR/lakh/crore + tenure formatters
 │       ├── services/api.js          # Axios client with Bearer JWT interceptor
-│       ├── components/
-│       │   ├── LoginRegister.jsx
-│       │   ├── ApplicationList.jsx  # Filters + color-coded status badges
-│       │   ├── ApplicationForm.jsx  # Client + server validation
-│       │   ├── ApplicationDetail.jsx # Vertical status_history timeline + status update action
-│       │   └── Dashboard.jsx        # Summary cards & breakdowns
-│       └── pages/
+│       └── components/
+│           ├── ui.jsx               # PageHeader, Alert, EmptyState, Skeleton(Rows), Field
+│           ├── StatusBadge.jsx      # Status chip (colour + icon + label) and STATUS_ICONS
+│           ├── Brand.jsx
+│           ├── LoginRegister.jsx
+│           ├── ApplicationList.jsx  # Status tabs with counts, loan-type + date filters, status badges
+│           ├── ApplicationForm.jsx  # Client + server validation, inline new-applicant panel, live summary
+│           ├── ApplicationDetail.jsx # Progress stepper, document checklist, status action, vertical timeline
+│           └── Dashboard.jsx        # Stat tiles, status share bar + legend table, loan-type bars
 │
 ├── frontend_streamlit/              # PHASE 1: Secondary Frontend in Streamlit (Port 8501)
-│   └── app.py                       # Auth + Application List (filters) + Submission Form + Dashboard
+│   └── app.py                       # st.navigation app: Auth, Overview, Applications, New application, Detail
+│
+├── ui_kit/                          # SHARED Streamlit design system for Phases 1-5 (see §12)
+│   ├── __init__.py                  # apply_theme(), card(), badge(), page_header(), timeline(), ...
+│   ├── streamlit_theme.py           # Tokens, injected CSS, Inter @font-face, HTML component helpers
+│   ├── fonts/                       # Inter variable woff2 (latin + latin-ext for ₹) + OFL licence
+│   └── assets/                      # logo.svg, mark.svg (st.logo / page icon)
 │
 ├── rag/                             # PHASE 2: RAG Pipeline & Chatbot
 │   ├── __init__.py
@@ -300,13 +310,13 @@ Use `HTTPBearer(auto_error=False)` in `get_current_user`: if `credentials is Non
 ### 4.5 Phase 1 Frontends
 1. **React Primary Frontend (`frontend/`, Port `3000`)**:
    - Login/Register views storing JWT in `localStorage` (`token`), injected via Axios request interceptor.
-   - `ApplicationList.jsx`: table (`id`, applicant name, `loan_type`, `amount_requested`, `status` badge, `submitted_at`), dropdown filters (`status`, `loan_type`), badge colors: `submitted=blue`, `under_review=orange`, `approved=green`, `rejected=red`, `disbursed=purple`.
+   - `ApplicationList.jsx`: table (`id`, applicant name, `loan_type`, `amount_requested`, `status` badge, `submitted_at`), filters (`status` tabs with counts, `loan_type`, submitted date range). Status colours follow §12: `submitted=blue`, `under_review=amber`, `approved=green`, `rejected=red`, `disbursed=violet`.
    - `ApplicationForm.jsx`: controlled inputs with client-side validation (`amount >= 10000 && <= 10000000`, `tenure 6..360`, required `applicant_id` & `purpose`) + server error display + redirect to `/applications/{id}` on success.
    - `ApplicationDetail.jsx`: loading spinner, full application + applicant + documents + vertical `status_history` timeline + status update form/modal + document upload.
    - `Dashboard.jsx`: summary metric cards + counts by status and loan type.
 2. **Streamlit Secondary Frontend (`frontend_streamlit/app.py`, Port `8501`)**:
-   - Connects to `API_BASE_URL` (`http://localhost:8000/api/v1`) with Bearer JWT header stored in `st.session_state`.
-   - Provides Login/Register, Application List with filters, Application Submission Form (including Applicant creation helper), Application Detail/Status Update, and Dashboard Summary.
+   - Connects to `API_BASE_URL` (`http://127.0.0.1:8000/api/v1` in `.env`; see the note in `.env.example`) with Bearer JWT header stored in `st.session_state`.
+   - Provides Login/Register, Application List with filters (row selection opens the detail page), Application Submission Form (applicant creation in an `st.dialog`), Application Detail/Status Update, and Dashboard Summary. All styling comes from `ui_kit` (§12).
 
 ---
 
@@ -626,8 +636,55 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
     - React frontend `frontend/` uses **Vite** (not Create React App) on port 3000. `npm start` runs the dev server; it reads the repo-root `.env` and accepts the `REACT_APP_API_BASE_URL` name. Components: LoginRegister, ApplicationList, ApplicationForm (with inline applicant creation), ApplicationDetail (timeline, status update, document upload/verify), Dashboard, StatusBadge. No `src/pages/` directory, because routes render the components directly.
     - Streamlit `frontend_streamlit/app.py`: login/register, filtered list, new application (+ applicant helper), detail/status/documents, dashboard.
   - **Verification:** `pytest tests/phase1/ -v --junitxml=results/phase1-results.xml` -> **20 passed** (JUnit: tests=20, failures=0). The React UI was run end-to-end against a live uvicorn server: register, login, create applicant and application, client-side validation, status update, document upload and verify. Every Streamlit view was exercised with `streamlit.testing.v1.AppTest` against the live API (no exceptions). `npm run build` passes.
+  - **Cross-laptop re-verification (2026-12-11, work laptop, Python 3.14.10):** fresh `py -3.14 -m venv venv` + `pip-system-certs` + `requirements.txt` installed with no pin changes; `pytest tests/phase1/` -> **20 passed**. A `pip --dry-run --only-binary=:all:` of the Phase 2 stack (`langchain` 1.x, `langchain-chroma`, `langchain-google-genai`, `chromadb` 1.x, `langsmith`) resolves to wheels on 3.14. The spec's 2024 pins (`langchain==0.2.6`, `chromadb==0.5.3`) do not, so use `>=` floors. LangChain 1.x moved `langchain.text_splitter` to `langchain_text_splitters`.
   - **Known non-blocking warning:** the starlette TestClient emits `StarletteDeprecationWarning` (it suggests `httpx2`). Tests are unaffected.
+  - **UI redesign (2026-12-11, Claude Opus 5.5, work laptop):** Both Phase 1 frontends were redesigned to the §12 design language. API integrations and every Phase 1 capability are unchanged. React now has a sidebar shell, status tabs with counts and a date-range filter, a detail progress stepper, a document checklist per loan type, and a dashboard share bar. Streamlit was rebuilt on `st.navigation` using the new shared `ui_kit/` package. `npm run build` passes. Both UIs were screenshot-checked at 1440px (React also at 390px) against a seeded API, with no console errors or Streamlit exceptions.
+  - **Windows latency fix:** `API_BASE_URL` in `.env.example` is now `http://127.0.0.1:8000/api/v1`. With `localhost`, Python's `requests` tries IPv6 `::1` first and waits about 2 s per call before falling back to uvicorn's IPv4 socket. This affects the Streamlit UIs and the Phase 3–5 API tools. Code defaults are unchanged.
 - **Next Step (Phase 2 — RAG):**
   1. Add Phase 2 dependencies (LangChain, `langchain-chroma`, `langchain-google-genai`, `chromadb`, `langsmith`) to root `requirements.txt`. Set `PHASE=2` and `LANGCHAIN_PROJECT=AI-Readiness-POC-01-P2` in your local `.env`, and make sure `GOOGLE_API_KEY` and `LANGCHAIN_API_KEY` are set.
   2. Write `rag/user_manual.md` (13 sections per §5.2), `rag/ingest.py`, `rag/rag_chain.py`, `rag/chatbot.py`. Reuse `app.utils.logging_config` / `app.utils.otel_config` for logs and spans (they are importable from the repo root via `pytest.ini`).
   3. Implement `tests/phase2/` (20 cases) and pass `pytest tests/phase2/ -v --junitxml=results/phase2-results.xml` together with the Phase 1 regression suite.
+  4. Build `rag/chatbot.py` on `ui_kit` (§12). Add the repo root to `sys.path`, call `apply_theme()`, use `page_header` / `card`, show sources in `st.expander`, and put sample questions in the sidebar.
+
+---
+
+## 12. Design Language (All UIs, Phases 1–5)
+
+**Intent: a quiet private-banking ledger.** The UI should feel calm, precise and trustworthy. The data is the loudest thing on the screen. Avoid gradients, emoji, decorative illustration and "AI template" hero sections.
+
+### 12.1 Principles
+1. **Hierarchy through type and space, not colour.** Use one page title (24px/600, −0.02em tracking), short descriptions in secondary ink, and generous whitespace. Cards are white on a warm stone canvas with a 1px hairline border and a barely-there shadow.
+2. **Ink is the only brand colour.** Primary actions, the brand mark, focus states and single-series data are near-black ink. Nothing else competes with the status hues.
+3. **Status colours are reserved for application state.** They are never used decoratively or for unrelated series. A status is never shown by colour alone: every status pairs **colour + icon + text label**.
+4. **Numbers are first-class.** Format money as `₹` with Indian grouping (`₹12,50,000`). Use the compact form for headlines (`₹1.39 Cr`, `₹12.5 L`) with the full value nearby. Use `tabular-nums` wherever numbers align in columns, and proportional figures for hero and stat values. Show tenure in friendly form too (`240 months (20 yrs)`).
+5. **Every state is designed.** Use skeletons on first load, and keep the previous data dimmed (no layout jump) while refreshing. Empty states get an icon, a one-line explanation and a next action. Errors are inline alerts that say what to do.
+6. **Sentence case everywhere** ("Under review", "New application"). Acronyms stay upper case ("ID proof").
+7. **Charts follow the dataviz rules.** No dual axes, and thin marks with 4px rounded data ends. Use a 2px surface gap between stacked segments. Every chart has a legend or table twin, so colour is never the only channel.
+
+### 12.2 Tokens (source of truth: `frontend/src/styles.css` `:root`, mirrored in `ui_kit/streamlit_theme.py` and `.streamlit/config.toml`)
+| Token | Value | Use |
+|---|---|---|
+| `--bg` / `--surface` / `--surface-2` | `#f6f5f2` / `#ffffff` / `#faf9f7` | Canvas / cards / insets, table headers, sidebar |
+| `--text` / `--text-2` / `--muted` | `#16181d` / `#5b5f68` / `#8b8f97` | Primary / secondary / tertiary ink |
+| `--border` / `--border-soft` | `#e6e3dd` / `#efede8` | Card borders / row dividers |
+| `--ink` / `--data` | `#16181d` / `#3f4652` | Primary buttons, brand / single-series bars and meters |
+| Radius | 12px cards, 8px controls, pills 999px | |
+| Font | **Inter Variable**, self-hosted (`@fontsource-variable/inter` for React, `ui_kit/fonts` for Streamlit). No CDN. | |
+| Icons | **Lucide** line icons, 1.75–2.25 stroke (`lucide-react`; `ui_kit.icon()` for Streamlit) | |
+
+**Status palette.** Validated with the dataviz `validate_palette.js`: all checks pass. Red/green sits in the CVD floor band, which is legal because icons and labels are always present.
+| Status | Mark | Text | Tint | Icon |
+|---|---|---|---|---|
+| `submitted` | `#4a90d9` | `#1f5fa6` | `#eef4fb` | send |
+| `under_review` | `#c08308` | `#855600` | `#fbf4e4` | clock |
+| `approved` | `#1f7a4d` | `#1a6b43` | `#eaf5ef` | check-circle |
+| `rejected` | `#b42318` | `#a11f16` | `#fcefee` | x-circle |
+| `disbursed` | `#6a3fa0` | `#5b3490` | `#f3eefa` | banknote |
+
+### 12.3 Patterns to reuse
+- **App shell:** left sidebar (brand, icon + label nav, user block with sign-out at the bottom) and a content column of at most 1160px. On mobile it collapses to a top bar.
+- **Page header:** optional uppercase eyebrow, title (plus status badge on detail pages), description, and actions on the right. A hero amount goes on the right of detail headers.
+- **Status:** a badge (tinted pill + icon + label), a progress stepper (Submitted → Under review → Decision → Disbursed, with the last step "Not applicable" after rejection), and a vertical newest-first timeline with remarks in inset boxes.
+- **Dashboard:** four stat tiles (label, value, muted detail), a status share bar with a legend table, and single-colour horizontal bars for loan types.
+- **Forms:** sectioned cards (a heading and helper text on the left, fields on the right). Show live helper text (amount in lakh/crore, tenure in years), field-level errors, and a sticky summary panel.
+- **Streamlit (Phases 2–5):** run from the repo root, so `.streamlit/config.toml` applies. Put the repo root on `sys.path`, then call `ui_kit.apply_theme()` right after `st.set_page_config`. Use `card("unique-name")` for white cards and `page_header`, `badge`, `timeline`, `details_list`, `empty_state` for content. Use `st.logo(LOGO, icon_image=LOGO_MARK)`. Use Material icons (`:material/...:`) on native widgets. Inline `<svg>` is stripped by `st.html`, so use `ui_kit.icon()`, which emits a data-URI `<img>`. Chat UIs (Phases 2 and 4) use `st.chat_message` / `st.chat_input` inside the same shell, with sources and tool calls in `st.expander`.

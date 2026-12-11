@@ -7,8 +7,10 @@ Portable commands for building seamlessly across two Windows laptops (**Claude O
 ## 1. Prerequisites (Both Windows Laptops)
 
 - **Python 3.11 – 3.14** (**NEVER Python 3.15+**)
+  - Each laptop uses whichever of `py -3.12` / `py -3.13` / `py -3.14` is installed locally. If `py -3.15` is also installed, ignore it — always pass the explicit version to `py`.
+  - The venv is local to each laptop and gitignored (`venv/` or `.venv/` both work); never commit it.
   ```powershell
-  python --version
+  py -0p    # list installed interpreters; pick 3.12, 3.13, or 3.14
   ```
 - **Node.js 18+ & npm**
   ```powershell
@@ -25,10 +27,13 @@ Portable commands for building seamlessly across two Windows laptops (**Claude O
 git clone <YOUR_PRIVATE_REPO_URL>
 cd poc-01-loan-app
 
-# 1. Create & activate Python 3.11–3.14 virtual environment
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+# 1. Create & activate a local virtual environment with the Python installed on THIS laptop
+#    (py -3.12, py -3.13, or py -3.14 -- never py -3.15)
+py -3.14 -m venv venv
+.\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
+# Corporate networks with TLS inspection: make pip trust the Windows cert store
+pip install pip-system-certs
 
 # 2. Create local .env from template and add your API keys
 Copy-Item .env.example .env
@@ -45,7 +50,7 @@ if (Test-Path frontend\package.json) { Push-Location frontend; npm install; Pop-
 
 ```powershell
 git pull origin main
-.\.venv\Scripts\Activate.ps1
+.\venv\Scripts\Activate.ps1    # or .\.venv\Scripts\Activate.ps1, whichever this laptop uses
 
 # Refresh dependencies if updated
 if (Test-Path requirements.txt) { pip install -r requirements.txt }
