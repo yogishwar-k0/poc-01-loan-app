@@ -1,0 +1,103 @@
+# Two-Laptop Windows Setup & Run Guide (`poc-01-loan-app`)
+
+Portable commands for building seamlessly across two Windows laptops (**Claude Opus 5.5 in VS Code** <-> **Google Antigravity**). See `AGENTS.md` for the full 5-phase engineering blueprint.
+
+---
+
+## 1. Prerequisites (Both Windows Laptops)
+
+- **Python 3.11 – 3.14** (**NEVER Python 3.15+**)
+  ```powershell
+  python --version
+  ```
+- **Node.js 18+ & npm**
+  ```powershell
+  node --version
+  npm --version
+  ```
+- **Git** installed and configured (`git config --global user.name`, `git config --global user.email`).
+
+---
+
+## 2. One-Time Setup After Cloning
+
+```powershell
+git clone <YOUR_PRIVATE_REPO_URL>
+cd poc-01-loan-app
+
+# 1. Create & activate Python 3.11–3.14 virtual environment
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+
+# 2. Create local .env from template and add your API keys
+Copy-Item .env.example .env
+
+# 3. Install Python & Frontend dependencies (once created in Phase 1+)
+if (Test-Path requirements.txt) { pip install -r requirements.txt }
+if (Test-Path backend\requirements.txt) { pip install -r backend\requirements.txt }
+if (Test-Path frontend\package.json) { Push-Location frontend; npm install; Pop-Location }
+```
+
+---
+
+## 3. Sync Routine When Switching Laptops (`git pull`)
+
+```powershell
+git pull origin main
+.\.venv\Scripts\Activate.ps1
+
+# Refresh dependencies if updated
+if (Test-Path requirements.txt) { pip install -r requirements.txt }
+if (Test-Path frontend\package.json) { Push-Location frontend; npm install; Pop-Location }
+
+# Rebuild local ChromaDB if on Phase 2+ and chroma_db/ does not exist locally
+if ((Test-Path rag\ingest.py) -and -not (Test-Path chroma_db)) { python rag\ingest.py }
+```
+
+---
+
+## 4. Phase Run & Verification Commands (From Repo Root)
+
+### Phase 1 — Full-Stack CRUD App
+```powershell
+# Terminal 1: FastAPI Backend (http://localhost:8000/docs)
+uvicorn app.main:app --app-dir backend --reload --port 8000
+
+# Terminal 2: React Primary Frontend (http://localhost:3000)
+cd frontend; npm start
+
+# Terminal 3: Streamlit Secondary Frontend (http://localhost:8501)
+streamlit run frontend_streamlit\app.py
+
+# Phase 1 Gate (20 tests)
+pytest tests\phase1\ -v --junitxml=results\phase1-results.xml
+```
+
+### Phase 2 — RAG Q&A Chatbot
+```powershell
+python rag\ingest.py
+streamlit run rag\chatbot.py
+pytest tests\phase2\ -v --junitxml=results\phase2-results.xml
+```
+
+### Phase 3 — Context-Aware Agent + Live API Tools
+```powershell
+# Ensure Phase 1 API is running on port 8000
+streamlit run agent\agent_app.py
+pytest tests\phase3\ -v --junitxml=results\phase3-results.xml
+```
+
+### Phase 4 — FastMCP Server + Stateful Chat Interface
+```powershell
+# Ensure Phase 1 API is running on port 8000
+streamlit run mcp_server\chat_interface.py
+pytest tests\phase4\ -v --junitxml=results\phase4-results.xml
+```
+
+### Phase 5 — LangGraph Multi-Agent Underwriting Pipeline
+```powershell
+# Ensure Phase 1 API is running on port 8000
+python -m multi_agent.main
+pytest tests\phase5\ -v --junitxml=results\phase5-results.xml
+```
