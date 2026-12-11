@@ -624,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Phase 2 LIVE-VERIFIED 38/40 on the personal laptop (OBS-01/04 blocked only by a LangSmith key returning 403); Phase 3 in progress*
+- **Current Status:** *Phase 3 COMPLETE: 57/60 for Phases 1-3 (the only failures are 3 LangSmith checks blocked by a key returning 403). Awaiting approval to start Phase 4*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -671,9 +671,35 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
       - OBS-02: back-to-back ingests hit the free-tier per-minute embedding quota (`429 RESOURCE_EXHAUSTED`). `rag/store.py::RetryingGoogleEmbeddings` retries 429/503 with backoff. It honours Google's `retryDelay`, retries up to `GEMINI_MAX_RETRIES` times (default 5), and logs `gemini_retry`. It fails fast on per-day quota and auth errors.
     - The `rag/chatbot.py` smoke test (Streamlit `AppTest`) passed: the 5 sample questions get grounded answers with a sources expander, "capital of France" gets the helpdesk fallback, and there are no exceptions.
     - Note: `gemini-3.5-flash-lite` uses fixed sampling, so `temperature` is ignored (it emits a UserWarning). Answers were stable across runs.
+  - **Phase 3 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
+    - `requirements.txt` adds `langchain-classic` (LangChain 1.x moved `create_react_agent` / `AgentExecutor` there) and `requests`.
+    - `agent/`:
+      - `config.py`: call-time env helpers. `AGENT_MODEL` overrides `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+      - `tools.py`: the 5 `@tool`s, each with "Use this when" guidance and an `agent.tool_call` span.
+        - `_call_api` emits an `api.call` span and never raises: connection errors become "Phase 1 API is unavailable", 404s become "Application N not found", 401s ask for a token.
+        - IDs are parsed from loose input (`"5"`, `"#5"`, JSON).
+        - `list_applications` parses filters from a single ReAct string (JSON, `key=value` or free text). "Pending/in review" maps to `under_review`.
+        - Output passes through `_summarize_if_long` (threshold 2000).
+        - `search_loan_policy` caches the Phase 2 chain.
+      - `summarizer.py`: `summarize_text` with an `agent.summarize` span. If the model fails it falls back to a truncated copy, so long context never breaks a tool.
+      - `prompts.py`: `LOAN_AGENT_SYSTEM_PROMPT` ("WHEN TO USE" per tool, multi-tool synthesis, overview for vague on-topic questions, refusal only for off-topic ones) and `REACT_PROMPT`.
+      - `agent.py`: `TOOLS`, `build_agent()` (`max_iterations=8`, a format-hint `handle_parsing_errors`, intermediate steps) and `@traceable run_agent` (project P3, with `agent.reasoning` spans). It returns `output`, `intermediate_steps` and `tools_used`.
+      - `agent_app.py`: a Streamlit chat on `ui_kit`.
+        - It shows an API connection status. When signed out, a sidebar form signs in and sets `API_JWT_TOKEN` at runtime.
+        - Sample queries are in the sidebar.
+        - Each answer has a "Used N tools" expander showing each step's input and output.
+        - The last 3 exchanges go to the agent so follow-ups resolve.
+    - Tests:
+      - `tests/conftest.py::running_api` (§10.3): its own `create_app()` instance with a temp SQLite DB, lifespan off, served by uvicorn on a free port. It is seeded through the real API with an officer, applicant 1 + application 1 (personal, 3 docs) and applicant 2 + application 2 (home, `under_review`), and it sets `API_BASE_URL` / `API_JWT_TOKEN` for the session.
+      - `tests/live_helpers.py`: key-presence skips, a `phase_env` project router and `wait_for_runs(project, ...)`.
+      - `tests/phase3/`: 20 cases. E2E-04 asserts the exact seeded count (1 under review).
+    - **Bug caught by reading live answers (the tests had passed):** the `"review"` alias re-matched inside an already-replaced `"pending under_review"`, so the status filter was dropped and the agent answered "2 pending review", listing a submitted application. Fixed with a single-pass, word-bounded regex. E2E-04 now asserts the count.
+    - **Verification:** `pytest tests/phase1 tests/phase2 tests/phase3 --junitxml=results/phase3-results.xml` gave **57 passed, 3 failed** (60 tests). The 3 failures are P2 OBS-01/04 and P3 E2E-06, all LangSmith `403`.
+      - A probe of 7 live queries showed correct tools, no parse errors and 1–18 s per answer. It covered a status lookup, a multi-tool record + policy question, a pending-review count, a vague query, a two-hop applicant credit score, a missing ID and an off-topic question.
+      - A Streamlit `AppTest` run checked the offline, signed-out, sign-in, sample-question and history-dependent follow-up states, with no exceptions.
 - **Next Step:**
-  1. Phase 3 (§6, §9.3): `agent/` tools, summarizer, prompts, ReAct agent, Streamlit agent UI, a shared `running_api` fixture, and the 20 tests. The gate is `pytest tests/phase1 tests/phase2 tests/phase3 --junitxml=results/phase3-results.xml`.
-  2. With a working LangSmith key: re-run P2 OBS-01/04 and P3 E2E-06.
+  1. Phase 4 (§7, §9.4): FastMCP server with 6 tools, the LangChain adapters, and a stateful Streamlit chat. The gate is `pytest tests/phase1 ... tests/phase4 --junitxml=results/phase4-results.xml`.
+  2. With a working LangSmith key (Personal Access Token, plus `LANGSMITH_WORKSPACE_ID` if org-scoped): re-run P2 OBS-01/04 and P3 E2E-06.
 
 ---
 

@@ -95,9 +95,11 @@ pytest tests\phase1 tests\phase2 -v --junitxml=results\phase2-results.xml
 
 ### Phase 3 — Context-Aware Agent + Live API Tools
 ```powershell
-# Ensure Phase 1 API is running on port 8000
+# UI: start the Phase 1 API on port 8000 first, then sign in from the agent's sidebar
+# (or put a token from POST /api/v1/auth/login in API_JWT_TOKEN)
 streamlit run agent\agent_app.py
-pytest tests\phase3\ -v --junitxml=results\phase3-results.xml
+# Tests are self-contained: the running_api fixture starts its own seeded API on a free port
+pytest tests\phase1 tests\phase2 tests\phase3 -v --junitxml=results\phase3-results.xml
 ```
 
 ### Phase 4 — FastMCP Server + Stateful Chat Interface
