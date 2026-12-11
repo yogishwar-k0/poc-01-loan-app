@@ -612,13 +612,22 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Ready to implement Phase 1*
+- **Current Status:** *Phase 1 COMPLETE (20/20 tests passing) — ready to start Phase 2*
 - **Completed So Far:**
-  - Initialized portable Git repository on `main`.
-  - Configured `.gitignore` excluding `.env`, `venv/`, `.venv/`, `node_modules/`, `*.db`, `chroma_db/`, `__pycache__/`, `.pytest_cache/`, `results/`, and `specs/`.
-  - Authored complete self-contained 5-phase engineering & 110-test-case blueprint in `AGENTS.md` (mirrored via `CLAUDE.md` and `GEMINI.md`), plus `.env.example` and `SETUP.md`.
-- **Next Step (Phase 1):**
-  1. Create `pytest.ini` (`pythonpath = . backend`) and `backend/requirements.txt` / root `requirements.txt`.
-  2. Implement Phase 1 FastAPI + SQLAlchemy 2.0 + SQLite backend (`backend/app/`): 5 models (`User`, `Applicant`, `LoanApplication`, `Document`, `StatusHistory`), Pydantic v2 schemas (`CreateApplicantSchema`, `CreateApplicationSchema`, `CreateDocumentSchema`), unit helpers (`calculate_emi`, `validate_status_transition`, `create_applicant`), JWT/RBAC auth (`401` on missing token), all `/api/v1/*` routes, `structlog` JSON logging, and `capsys`-safe OpenTelemetry `ConsoleSpanExporter`.
-  3. Implement the React primary frontend (`frontend/`) and Streamlit secondary frontend (`frontend_streamlit/app.py`).
-  4. Implement and pass all 20 Phase 1 automated tests (`pytest tests/phase1/ -v --junitxml=results/phase1-results.xml`).
+  - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
+  - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
+    - `pytest.ini` (`pythonpath = . backend`, `testpaths = tests`), root `requirements.txt` (includes `backend/requirements.txt` + Streamlit + pytest tooling; Phase 2–5 deps not yet added).
+    - Backend `backend/app/`: 5 models, Pydantic v2 schemas (`Create*Schema` + `*Create` aliases), `calculate_emi`, `validate_status_transition`, `create_applicant`, bcrypt + JWT (HS256, 24h) auth, all 13 `/api/v1` endpoints + `PATCH /applications/{id}/documents/{doc_id}/verify`, `GET /health`.
+    - Engine/session are created lazily (`app.database.get_engine()` / `SessionLocal()`), so `DATABASE_URL` is read at call time. Service errors (`app/services/exceptions.py`) map to HTTP codes in one handler in `main.py`.
+    - RBAC: status PATCH and document verify are `loan_officer`/`manager` only (`applicant` -> `403`); `approved -> disbursed` is manager-only; managers may send `"override": true` to bypass transition rules (non-managers -> `403`).
+    - Response timestamps are serialized as UTC (`...Z`) via `app/schemas/common.py::UTCDateTime`.
+    - Observability: `structlog` JSON with all mandatory fields (`app/utils/logging_config.py`, plus `log_operation(...)` timing helper used by every route), request-ID middleware (`X-Request-ID`), capsys-safe OTel (`_DynamicStdout` + `SimpleSpanProcessor`, one span per line), `FastAPIInstrumentor`, `db.query` and `auth.validate` spans.
+    - Tests: `tests/conftest.py` (session-wide logging/OTel setup) and `tests/phase1/` (`conftest.py` = in-memory SQLite `StaticPool` + `get_db` override + officer JWT fixtures; `test_unit.py`, `test_api.py`, `test_db.py` = exactly 20 cases). Tests live only under root `tests/`, with no `backend/tests/` copy.
+    - React frontend `frontend/` uses **Vite** (not Create React App) on port 3000. `npm start` runs the dev server; it reads the repo-root `.env` and accepts the `REACT_APP_API_BASE_URL` name. Components: LoginRegister, ApplicationList, ApplicationForm (with inline applicant creation), ApplicationDetail (timeline, status update, document upload/verify), Dashboard, StatusBadge. No `src/pages/` directory, because routes render the components directly.
+    - Streamlit `frontend_streamlit/app.py`: login/register, filtered list, new application (+ applicant helper), detail/status/documents, dashboard.
+  - **Verification:** `pytest tests/phase1/ -v --junitxml=results/phase1-results.xml` -> **20 passed** (JUnit: tests=20, failures=0). The React UI was run end-to-end against a live uvicorn server: register, login, create applicant and application, client-side validation, status update, document upload and verify. Every Streamlit view was exercised with `streamlit.testing.v1.AppTest` against the live API (no exceptions). `npm run build` passes.
+  - **Known non-blocking warning:** the starlette TestClient emits `StarletteDeprecationWarning` (it suggests `httpx2`). Tests are unaffected.
+- **Next Step (Phase 2 — RAG):**
+  1. Add Phase 2 dependencies (LangChain, `langchain-chroma`, `langchain-google-genai`, `chromadb`, `langsmith`) to root `requirements.txt`. Set `PHASE=2` and `LANGCHAIN_PROJECT=AI-Readiness-POC-01-P2` in your local `.env`, and make sure `GOOGLE_API_KEY` and `LANGCHAIN_API_KEY` are set.
+  2. Write `rag/user_manual.md` (13 sections per §5.2), `rag/ingest.py`, `rag/rag_chain.py`, `rag/chatbot.py`. Reuse `app.utils.logging_config` / `app.utils.otel_config` for logs and spans (they are importable from the repo root via `pytest.ini`).
+  3. Implement `tests/phase2/` (20 cases) and pass `pytest tests/phase2/ -v --junitxml=results/phase2-results.xml` together with the Phase 1 regression suite.

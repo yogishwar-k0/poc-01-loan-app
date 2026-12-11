@@ -64,8 +64,9 @@ if ((Test-Path rag\ingest.py) -and -not (Test-Path chroma_db)) { python rag\inge
 # Terminal 1: FastAPI Backend (http://localhost:8000/docs)
 uvicorn app.main:app --app-dir backend --reload --port 8000
 
-# Terminal 2: React Primary Frontend (http://localhost:3000)
+# Terminal 2: React Primary Frontend (http://localhost:3000, Vite dev server)
 cd frontend; npm start
+# Production build check: cd frontend; npm run build
 
 # Terminal 3: Streamlit Secondary Frontend (http://localhost:8501)
 streamlit run frontend_streamlit\app.py

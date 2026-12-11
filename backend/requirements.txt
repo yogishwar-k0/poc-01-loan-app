@@ -1,0 +1,14 @@
+# Phase 1 backend/core dependencies (Python 3.11-3.14)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0.36
+pydantic>=2.9
+email-validator>=2.2
+python-jose[cryptography]>=3.3
+bcrypt>=4.2
+python-dotenv>=1.0
+structlog>=24.4
+opentelemetry-api>=1.27
+opentelemetry-sdk>=1.27
+opentelemetry-instrumentation-fastapi>=0.48b0
+requests>=2.32
