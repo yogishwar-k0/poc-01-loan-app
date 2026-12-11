@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authApi, authStorage, errorMessage } from '../services/api';
+import Brand from './Brand';
 
 const PASSWORD_RULE = /^(?=.*[A-Z])(?=.*\d).{8,}$/;
 
@@ -13,6 +14,7 @@ export default function LoginRegister({ onLogin }) {
   const [busy, setBusy] = useState(false);
 
   const update = (field) => (e) => setForm({ ...form, [field]: e.target.value });
+  const switchMode = (next) => { setMode(next); setError(''); setNotice(''); };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -27,7 +29,7 @@ export default function LoginRegister({ onLogin }) {
       if (mode === 'register') {
         await authApi.register(form);
         setMode('login');
-        setNotice('Account created — please log in.');
+        setNotice('Account created. Sign in to continue.');
       } else {
         const data = await authApi.login(form.email, form.password);
         authStorage.save(data.access_token, data.user);
@@ -41,48 +43,48 @@ export default function LoginRegister({ onLogin }) {
     }
   };
 
+  const isLogin = mode === 'login';
+
   return (
-    <div className="auth-card card">
-      <h1>Loan Application Management</h1>
-      <div className="tabs">
-        {['login', 'register'].map((m) => (
-          <button
-            key={m}
-            type="button"
-            className={mode === m ? 'tab active' : 'tab'}
-            onClick={() => { setMode(m); setError(''); setNotice(''); }}
-          >
-            {m === 'login' ? 'Login' : 'Register'}
-          </button>
-        ))}
+    <div className="auth-page">
+      <div className="auth-card">
+        <Brand />
+        <h1>{isLogin ? 'Welcome back' : 'Create your account'}</h1>
+        <p className="lead">{isLogin ? 'Sign in to manage loan applications.' : 'Get started in under a minute.'}</p>
+        <div className="card">
+          <form onSubmit={submit} className="form">
+            <div className="segmented">
+              <button type="button" className={isLogin ? 'active' : ''} onClick={() => switchMode('login')}>Sign in</button>
+              <button type="button" className={!isLogin ? 'active' : ''} onClick={() => switchMode('register')}>Register</button>
+            </div>
+            {!isLogin && (
+              <label className="field"><span>Full name</span>
+                <input value={form.name} onChange={update('name')} required maxLength={100} placeholder="Jane Doe" />
+              </label>
+            )}
+            <label className="field"><span>Email</span>
+              <input type="email" value={form.email} onChange={update('email')} required placeholder="you@company.com" />
+            </label>
+            <label className="field"><span>Password</span>
+              <input type="password" value={form.password} onChange={update('password')} required placeholder="••••••••" />
+            </label>
+            {!isLogin && (
+              <label className="field"><span>Role</span>
+                <select value={form.role} onChange={update('role')}>
+                  <option value="loan_officer">Loan Officer</option>
+                  <option value="manager">Manager</option>
+                  <option value="applicant">Applicant</option>
+                </select>
+              </label>
+            )}
+            {error && <div className="alert error">{error}</div>}
+            {notice && <div className="alert success">{notice}</div>}
+            <button className="primary block" disabled={busy}>
+              {busy ? 'Please wait…' : isLogin ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+        </div>
       </div>
-      <form onSubmit={submit} className="form">
-        {mode === 'register' && (
-          <label>Full name
-            <input value={form.name} onChange={update('name')} required maxLength={100} />
-          </label>
-        )}
-        <label>Email
-          <input type="email" value={form.email} onChange={update('email')} required />
-        </label>
-        <label>Password
-          <input type="password" value={form.password} onChange={update('password')} required />
-        </label>
-        {mode === 'register' && (
-          <label>Role
-            <select value={form.role} onChange={update('role')}>
-              <option value="loan_officer">Loan Officer</option>
-              <option value="manager">Manager</option>
-              <option value="applicant">Applicant</option>
-            </select>
-          </label>
-        )}
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="alert success">{notice}</div>}
-        <button className="primary" disabled={busy}>
-          {busy ? 'Please wait…' : mode === 'login' ? 'Login' : 'Create account'}
-        </button>
-      </form>
     </div>
   );
 }

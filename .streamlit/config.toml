@@ -1,0 +1,14 @@
+# Minimal light theme matching the React frontend.
+[theme]
+base = "light"
+primaryColor = "#4f46e5"
+backgroundColor = "#fafafa"
+secondaryBackgroundColor = "#f4f4f5"
+textColor = "#18181b"
+font = "sans serif"
+borderColor = "#e4e4e7"
+baseRadius = "medium"
+showWidgetBorder = true
+
+[client]
+toolbarMode = "minimal"

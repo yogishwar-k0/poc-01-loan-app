@@ -4,6 +4,10 @@ import { applicationsApi, authStorage, errorMessage } from '../services/api';
 import { DOC_TYPES, NEXT_STATUSES, formatDate, formatINR, label } from '../constants';
 import StatusBadge from './StatusBadge';
 
+const DOC_ABBR = {
+  id_proof: 'ID', income_proof: 'INC', bank_statement: 'BNK', property_docs: 'PRP', employment_letter: 'EMP',
+};
+
 function StatusUpdateForm({ application, onUpdated }) {
   const role = authStorage.getUser()?.role;
   const options = NEXT_STATUSES[application.status] || [];
@@ -14,13 +18,13 @@ function StatusUpdateForm({ application, onUpdated }) {
 
   useEffect(() => setNewStatus(options[0] || ''), [application.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (role === 'applicant') return <p className="muted">Only loan officers and managers can update status.</p>;
-  if (!options.length) return <p className="muted">This application is in a final state.</p>;
+  if (role === 'applicant') return <p className="muted small">Only loan officers and managers can update status.</p>;
+  if (!options.length) return <p className="muted small">This application is in a final state.</p>;
 
   const submit = async (e) => {
     e.preventDefault();
     if (newStatus === 'rejected' && !remarks.trim()) {
-      setError('A reason is required when rejecting an application.');
+      setError('Add a reason when rejecting an application.');
       return;
     }
     setError('');
@@ -37,19 +41,29 @@ function StatusUpdateForm({ application, onUpdated }) {
 
   return (
     <form onSubmit={submit} className="form">
-      <label>Move to
-        <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
-          {options.map((s) => <option key={s} value={s}>{label(s)}</option>)}
-        </select>
-      </label>
-      <label>Remarks
-        <input value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={1000} />
-      </label>
+      {options.length > 1 ? (
+        <div className="segmented">
+          {options.map((s) => (
+            <button key={s} type="button" className={newStatus === s ? 'active' : ''} onClick={() => setNewStatus(s)}>
+              {label(s)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <textarea
+        rows={2}
+        value={remarks}
+        onChange={(e) => setRemarks(e.target.value)}
+        maxLength={1000}
+        placeholder={newStatus === 'rejected' ? 'Reason for rejection (required)' : 'Remarks (optional)'}
+      />
       {newStatus === 'disbursed' && role !== 'manager' && (
         <div className="alert warning">Only a manager can disburse an approved application.</div>
       )}
       {error && <div className="alert error">{error}</div>}
-      <button className="primary" disabled={busy}>{busy ? 'Updating…' : 'Update status'}</button>
+      <button className="primary block" disabled={busy}>
+        {busy ? 'Updating…' : `Move to ${label(newStatus)}`}
+      </button>
     </form>
   );
 }
@@ -72,14 +86,16 @@ function DocumentUploadForm({ applicationId, onUploaded }) {
   };
 
   return (
-    <form onSubmit={submit} className="form inline-form">
-      <select value={docType} onChange={(e) => setDocType(e.target.value)}>
-        {DOC_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
-      </select>
-      <input placeholder="File name, e.g. aadhaar.pdf" value={fileName} onChange={(e) => setFileName(e.target.value)} required />
-      <button>Add document</button>
-      {error && <div className="alert error">{error}</div>}
-    </form>
+    <>
+      <form onSubmit={submit} className="doc-form">
+        <select value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Document type">
+          {DOC_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
+        </select>
+        <input placeholder="File name, e.g. aadhaar.pdf" value={fileName} onChange={(e) => setFileName(e.target.value)} required />
+        <button>Add</button>
+      </form>
+      {error && <div className="alert error" style={{ margin: '0 24px 16px' }}>{error}</div>}
+    </>
   );
 }
 
@@ -114,90 +130,114 @@ export default function ApplicationDetail() {
   };
 
   if (loading) return <div className="spinner" aria-label="Loading" />;
-  if (!application) return <div className="alert error">{error || 'Application not found.'}</div>;
+  if (!application) {
+    return (
+      <>
+        <Link to="/applications" className="back-link">← Applications</Link>
+        <div className="alert error">{error || 'Application not found.'}</div>
+      </>
+    );
+  }
 
   const { applicant } = application;
+  const history = [...application.status_history].reverse();
 
   return (
-    <div>
-      <p><Link to="/applications">← Back to applications</Link></p>
+    <>
+      <Link to="/applications" className="back-link">← Applications</Link>
       <div className="page-header">
-        <h2>Application #{application.id}</h2>
-        <StatusBadge status={application.status} />
+        <div>
+          <div className="title-row">
+            <h2>Application #{application.id}</h2>
+            <StatusBadge status={application.status} />
+          </div>
+          <p className="muted">{applicant?.name} · {application.purpose}</p>
+        </div>
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}
 
-      <div className="grid-2">
-        <section className="card">
-          <h3>Loan</h3>
-          <dl className="details">
-            <dt>Loan type</dt><dd>{label(application.loan_type)}</dd>
-            <dt>Amount requested</dt><dd>{formatINR(application.amount_requested)}</dd>
-            <dt>Tenure</dt><dd>{application.tenure_months} months</dd>
-            <dt>Purpose</dt><dd>{application.purpose}</dd>
-            <dt>Submitted</dt><dd>{formatDate(application.submitted_at)}</dd>
-            <dt>Last updated</dt><dd>{formatDate(application.updated_at)}</dd>
-          </dl>
-        </section>
-        <section className="card">
-          <h3>Applicant</h3>
-          {applicant ? (
-            <dl className="details">
-              <dt>Name</dt><dd>{applicant.name}</dd>
-              <dt>Email</dt><dd>{applicant.email}</dd>
-              <dt>Phone</dt><dd>{applicant.phone}</dd>
-              <dt>Employment</dt><dd>{label(applicant.employment_status)}</dd>
-              <dt>Annual income</dt><dd>{formatINR(applicant.annual_income)}</dd>
-              <dt>Credit score</dt><dd>{applicant.credit_score ?? 'N/A'}</dd>
-            </dl>
-          ) : <p className="muted">Applicant details unavailable.</p>}
-        </section>
+      <div className="card stat-strip">
+        <div><div className="stat-label">Amount</div><div className="stat-value">{formatINR(application.amount_requested)}</div></div>
+        <div><div className="stat-label">Loan type</div><div className="stat-value">{label(application.loan_type)}</div></div>
+        <div><div className="stat-label">Tenure</div><div className="stat-value">{application.tenure_months} months</div></div>
+        <div><div className="stat-label">Submitted</div><div className="stat-value">{formatDate(application.submitted_at)}</div></div>
+      </div>
 
-        <section className="card">
-          <h3>Status history</h3>
-          <ol className="timeline">
-            {application.status_history.map((entry) => (
-              <li key={entry.id} className={`timeline-item timeline-${entry.new_status}`}>
-                <div className="timeline-title">
-                  {entry.old_status ? <>{label(entry.old_status)} → </> : null}
-                  <strong>{label(entry.new_status)}</strong>
-                </div>
-                <div className="muted small">{formatDate(entry.changed_at)} · {entry.changed_by}</div>
-                {entry.remarks && <div className="small">{entry.remarks}</div>}
-              </li>
-            ))}
-          </ol>
-          <h4>Update status</h4>
-          <StatusUpdateForm application={application} onUpdated={setApplication} />
-        </section>
+      <div className="layout-detail">
+        <div className="stack">
+          <section className="card">
+            <div className="card-header"><h3>Applicant</h3></div>
+            <div className="card-body">
+              {applicant ? (
+                <dl className="details">
+                  <dt>Name</dt><dd>{applicant.name}</dd>
+                  <dt>Email</dt><dd>{applicant.email}</dd>
+                  <dt>Phone</dt><dd>{applicant.phone}</dd>
+                  <dt>Employment</dt><dd>{label(applicant.employment_status)}</dd>
+                  <dt>Annual income</dt><dd>{formatINR(applicant.annual_income)}</dd>
+                  <dt>Credit score</dt><dd>{applicant.credit_score ?? '—'}</dd>
+                </dl>
+              ) : <p className="muted">Applicant details unavailable.</p>}
+            </div>
+          </section>
 
-        <section className="card">
-          <h3>Documents</h3>
-          {application.documents.length === 0 ? (
-            <p className="muted">No documents uploaded yet.</p>
-          ) : (
-            <table className="table compact">
-              <thead><tr><th>Type</th><th>File</th><th>Uploaded</th><th>Verified</th></tr></thead>
-              <tbody>
+          <section className="card">
+            <div className="card-header">
+              <h3>Documents</h3>
+              <span className="subtle small">{application.documents.length} uploaded</span>
+            </div>
+            {application.documents.length === 0 ? (
+              <div className="card-body"><p className="muted">No documents yet.</p></div>
+            ) : (
+              <ul className="doc-list">
                 {application.documents.map((doc) => (
-                  <tr key={doc.id}>
-                    <td>{label(doc.doc_type)}</td>
-                    <td>{doc.file_name}</td>
-                    <td>{formatDate(doc.uploaded_at)}</td>
-                    <td>
-                      {doc.verified ? '✅ Yes' : role !== 'applicant'
-                        ? <button className="small" onClick={() => verify(doc.id)}>Verify</button>
-                        : 'Pending'}
-                    </td>
-                  </tr>
+                  <li key={doc.id}>
+                    <span className="doc-icon">{DOC_ABBR[doc.doc_type] || 'DOC'}</span>
+                    <div className="doc-main">
+                      <div className="name">{doc.file_name}</div>
+                      <div className="subtle small">{label(doc.doc_type)} · {formatDate(doc.uploaded_at)}</div>
+                    </div>
+                    {doc.verified ? (
+                      <span className="verified">✓ Verified</span>
+                    ) : role !== 'applicant' ? (
+                      <button className="btn-sm" onClick={() => verify(doc.id)}>Verify</button>
+                    ) : (
+                      <span className="subtle small">Pending</span>
+                    )}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          )}
-          <h4>Add document</h4>
-          <DocumentUploadForm applicationId={application.id} onUploaded={load} />
-        </section>
+              </ul>
+            )}
+            <DocumentUploadForm applicationId={application.id} onUploaded={load} />
+          </section>
+        </div>
+
+        <div className="stack">
+          <section className="card">
+            <div className="card-header"><h3>Update status</h3></div>
+            <div className="card-body">
+              <StatusUpdateForm application={application} onUpdated={setApplication} />
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header"><h3>Activity</h3></div>
+            <div className="card-body">
+              <ol className="timeline">
+                {history.map((entry) => (
+                  <li key={entry.id} className={`t-${entry.new_status}`}>
+                    <div className="t-title">
+                      {entry.old_status ? `Moved to ${label(entry.new_status)}` : 'Application submitted'}
+                    </div>
+                    <div className="subtle small">{formatDate(entry.changed_at)} · {entry.changed_by}</div>
+                    {entry.remarks && entry.old_status && <div className="t-remark">{entry.remarks}</div>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

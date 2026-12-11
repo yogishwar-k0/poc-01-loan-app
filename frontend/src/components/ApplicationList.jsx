@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationsApi, errorMessage } from '../services/api';
 import { LOAN_TYPES, STATUSES, formatDate, formatINR, label } from '../constants';
 import StatusBadge from './StatusBadge';
@@ -7,6 +7,7 @@ import StatusBadge from './StatusBadge';
 const PAGE_SIZE = 20;
 
 export default function ApplicationList() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const status = params.get('status') || '';
   const loanType = params.get('loan_type') || '';
@@ -45,64 +46,77 @@ export default function ApplicationList() {
     setParams(next);
   };
 
+  const filtered = Boolean(status || loanType);
   const totalPages = data ? Math.max(1, Math.ceil(data.total_count / PAGE_SIZE)) : 1;
 
   return (
-    <div>
+    <>
       <div className="page-header">
-        <h2>Applications</h2>
-        <Link to="/applications/new" className="button primary">+ New application</Link>
+        <div>
+          <h2>Applications</h2>
+          <p className="muted">Review and track every loan application.</p>
+        </div>
+        <Link to="/applications/new" className="button primary">New application</Link>
       </div>
 
-      <div className="filters">
-        <label>Status
-          <select value={status} onChange={setFilter('status')}>
+      {error && <div className="alert error" style={{ marginBottom: 16 }}>{error}</div>}
+
+      <div className="card">
+        <div className="toolbar">
+          <select value={status} onChange={setFilter('status')} aria-label="Filter by status">
             <option value="">All statuses</option>
             {STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
           </select>
-        </label>
-        <label>Loan type
-          <select value={loanType} onChange={setFilter('loan_type')}>
+          <select value={loanType} onChange={setFilter('loan_type')} aria-label="Filter by loan type">
             <option value="">All loan types</option>
             {LOAN_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
           </select>
-        </label>
-      </div>
+          {filtered && <button className="ghost btn-sm" onClick={() => setParams({})}>Clear</button>}
+          {data && <span className="count">{data.total_count} result{data.total_count === 1 ? '' : 's'}</span>}
+        </div>
 
-      {error && <div className="alert error">{error}</div>}
-      {loading ? (
-        <div className="spinner" aria-label="Loading" />
-      ) : data && data.items.length === 0 ? (
-        <p className="muted">No applications match these filters.</p>
-      ) : data && (
-        <>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>ID</th><th>Applicant</th><th>Loan type</th><th className="num">Amount</th>
-                <th>Status</th><th>Submitted</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((app) => (
-                <tr key={app.id}>
-                  <td><Link to={`/applications/${app.id}`}>#{app.id}</Link></td>
-                  <td>{app.applicant_name || `Applicant #${app.applicant_id}`}</td>
-                  <td>{label(app.loan_type)}</td>
-                  <td className="num">{formatINR(app.amount_requested)}</td>
-                  <td><StatusBadge status={app.status} /></td>
-                  <td>{formatDate(app.submitted_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="pagination">
-            <button disabled={page <= 1} onClick={() => goToPage(page - 1)}>Previous</button>
-            <span>Page {page} of {totalPages} · {data.total_count} total</span>
-            <button disabled={page >= totalPages} onClick={() => goToPage(page + 1)}>Next</button>
+        {loading ? (
+          <div className="spinner" aria-label="Loading" />
+        ) : data && data.items.length === 0 ? (
+          <div className="empty">
+            <h3>{filtered ? 'No matching applications' : 'No applications yet'}</h3>
+            <p className="muted">{filtered ? 'Try a different filter.' : 'Submitted applications will appear here.'}</p>
+            {!filtered && <Link to="/applications/new" className="button">Create the first one</Link>}
           </div>
-        </>
-      )}
-    </div>
+        ) : data && (
+          <>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>ID</th><th>Applicant</th><th>Type</th><th className="num">Amount</th>
+                  <th>Status</th><th>Submitted</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((app) => (
+                  <tr key={app.id} className="clickable" onClick={() => navigate(`/applications/${app.id}`)}>
+                    <td className="id">#{app.id}</td>
+                    <td className="primary-cell">{app.applicant_name || `Applicant #${app.applicant_id}`}</td>
+                    <td className="muted">{label(app.loan_type)}</td>
+                    <td className="num">{formatINR(app.amount_requested)}</td>
+                    <td><StatusBadge status={app.status} /></td>
+                    <td className="muted">{formatDate(app.submitted_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {totalPages > 1 && (
+              <div className="pagination">
+                <span>Page {page} of {totalPages}</span>
+                <div className="pager">
+                  <button className="btn-sm" disabled={page <= 1} onClick={() => goToPage(page - 1)}>Previous</button>
+                  <button className="btn-sm" disabled={page >= totalPages} onClick={() => goToPage(page + 1)}>Next</button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

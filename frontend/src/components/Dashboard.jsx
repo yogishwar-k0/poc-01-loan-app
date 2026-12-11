@@ -6,16 +6,18 @@ import { LOAN_TYPES, STATUSES, formatINR, label } from '../constants';
 function Breakdown({ title, counts, keys, total, linkParam }) {
   return (
     <section className="card">
-      <h3>{title}</h3>
+      <div className="card-header"><h3>{title}</h3></div>
       <ul className="breakdown">
         {keys.map((key) => {
           const count = counts[key] || 0;
           const pct = total ? Math.round((count / total) * 100) : 0;
           return (
             <li key={key}>
-              <Link to={`/applications?${linkParam}=${key}`}>{label(key)}</Link>
-              <div className="bar"><div className={`bar-fill fill-${key}`} style={{ width: `${pct}%` }} /></div>
-              <span className="num">{count}</span>
+              <Link to={`/applications?${linkParam}=${key}`}>
+                <span>{label(key)}</span>
+                <div className="bar"><div className={`bar-fill fill-${key}`} style={{ width: `${pct}%` }} /></div>
+                <span className="num">{count}</span>
+              </Link>
             </li>
           );
         })}
@@ -39,24 +41,35 @@ export default function Dashboard() {
   if (!summary) return <div className="spinner" aria-label="Loading" />;
 
   const total = summary.total_applications;
-  const inPipeline = (summary.by_status.submitted || 0) + (summary.by_status.under_review || 0);
+  const s = summary.by_status;
+  const metrics = [
+    { label: 'Total applications', value: total },
+    { label: 'Amount requested', value: formatINR(summary.total_amount_requested) },
+    { label: 'Awaiting decision', value: (s.submitted || 0) + (s.under_review || 0) },
+    { label: 'Approved & disbursed', value: (s.approved || 0) + (s.disbursed || 0) },
+  ];
 
   return (
-    <div>
+    <>
       <div className="page-header">
-        <h2>Dashboard</h2>
+        <div>
+          <h2>Dashboard</h2>
+          <p className="muted">Portfolio overview across all applications.</p>
+        </div>
         <button onClick={load}>Refresh</button>
       </div>
       <div className="metrics">
-        <div className="card metric"><span className="metric-label">Total applications</span><span className="metric-value">{total}</span></div>
-        <div className="card metric"><span className="metric-label">Total amount requested</span><span className="metric-value">{formatINR(summary.total_amount_requested)}</span></div>
-        <div className="card metric"><span className="metric-label">Pending decision</span><span className="metric-value">{inPipeline}</span></div>
-        <div className="card metric"><span className="metric-label">Approved + disbursed</span><span className="metric-value">{(summary.by_status.approved || 0) + (summary.by_status.disbursed || 0)}</span></div>
+        {metrics.map((m) => (
+          <div key={m.label} className="card metric">
+            <div className="metric-label">{m.label}</div>
+            <div className="metric-value">{m.value}</div>
+          </div>
+        ))}
       </div>
       <div className="grid-2">
         <Breakdown title="By status" counts={summary.by_status} keys={STATUSES} total={total} linkParam="status" />
         <Breakdown title="By loan type" counts={summary.by_loan_type} keys={LOAN_TYPES} total={total} linkParam="loan_type" />
       </div>
-    </div>
+    </>
   );
 }
