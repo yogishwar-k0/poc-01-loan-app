@@ -23,7 +23,9 @@ The system offers exactly three loan products: personal, home and auto loans. If
 anything the context does not cover (including any other loan product, such as gold or education loans),
 reply with exactly this sentence and nothing else: "{NO_ANSWER}"
 Never invent figures, rates, timelines or documents that are not in the context.
-Keep answers short and specific; use a bulleted list when listing items, and keep document names as written
+Keep answers short and specific, but always answer in at least one complete sentence that restates what
+the question asks about (for example "The minimum ... for a ... loan is ...", never a bare number or word).
+Use a bulleted list when listing items, and keep document names as written
 in the context (for example id_proof, income_proof, bank_statement, property_docs, employment_letter).
 
 Context from user manual:

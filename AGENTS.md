@@ -624,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Phase 2 CODE COMPLETE: 2/20 verified on the work laptop, 18/20 awaiting a run where Gemini is reachable (personal laptop or Infosec exception)*
+- **Current Status:** *Phase 2 LIVE-VERIFIED 38/40 on the personal laptop (OBS-01/04 blocked only by a LangSmith key returning 403); Phase 3 in progress*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -663,11 +663,17 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
       - `pytest tests/phase1 tests/phase2` gives 22 passed: 20 from Phase 1 plus ING-01 and ING-02. The other 18 fail only because Wipro Zscaler blocks `generativelanguage.googleapis.com` (category "Generative AI and ML Applications"); LangSmith is reachable.
       - An offline harness with fake embeddings and a fake chat model confirmed: ingest dedup (34→34), all 5 spans, k=4, empty-query guard, `chain.invoke(str)`, the `answer_question` contract and `question_answered` fields.
       - Streamlit `AppTest` confirmed the chatbot's sample click, typed input, sources and empty-KB warning. A screenshot check against §12 was also done.
-- **Next Step (finish Phase 2 on the personal laptop, or here once the Infosec exception is approved):**
-  1. `git pull`, then `pip install -r requirements.txt`, then `pip uninstall -y pip-system-certs`. In `.env`, set `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=models/gemini-embedding-001`, `PHASE=2` and `LANGCHAIN_PROJECT=AI-Readiness-POC-01-P2`, plus both API keys.
-  2. `python rag\ingest.py`, then `pytest tests\phase1 tests\phase2 -v --junitxml=results\phase2-results.xml`. The target is 40/40. Generation tests are real LLM calls: re-run a single flaky failure before changing code (spec note). If a model returns 503, switch `GEMINI_MODEL` to another available flash model.
-  3. Smoke-test `streamlit run rag\chatbot.py` with the 5 sample questions and an out-of-scope question ("capital of France").
-  4. Update this section and commit. Then Phase 3 (§6) starts. Its `search_loan_policy` tool reuses `build_rag_chain()` + `answer_question()`.
+  - **Phase 2 live verification (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
+    - `python rag/ingest.py` against live Gemini stored 34 chunks. A second run still left 34, so there are no duplicates.
+    - `pytest tests/phase1 tests/phase2 --junitxml=results/phase2-results.xml` gave **38 passed, 2 failed**. The two failures are OBS-01 and OBS-04. The LangSmith key in `.env` gets `403` on every authenticated call, including run writes, from both US and EU endpoints, so `@traceable` traces are dropped too. **Re-run those two once `.env` has a working LangSmith Personal Access Token, plus `LANGSMITH_WORKSPACE_ID` for org-scoped keys.**
+    - **Fixes from the live run:**
+      - GEN-01: `gemini-3.5-flash-lite` answered a bare `"650"` three runs in a row. `RAG_PROMPT_TEMPLATE` now requires at least one complete sentence; out-of-scope questions still get the exact helpdesk sentence.
+      - OBS-02: back-to-back ingests hit the free-tier per-minute embedding quota (`429 RESOURCE_EXHAUSTED`). `rag/store.py::RetryingGoogleEmbeddings` retries 429/503 with backoff. It honours Google's `retryDelay`, retries up to `GEMINI_MAX_RETRIES` times (default 5), and logs `gemini_retry`. It fails fast on per-day quota and auth errors.
+    - The `rag/chatbot.py` smoke test (Streamlit `AppTest`) passed: the 5 sample questions get grounded answers with a sources expander, "capital of France" gets the helpdesk fallback, and there are no exceptions.
+    - Note: `gemini-3.5-flash-lite` uses fixed sampling, so `temperature` is ignored (it emits a UserWarning). Answers were stable across runs.
+- **Next Step:**
+  1. Phase 3 (§6, §9.3): `agent/` tools, summarizer, prompts, ReAct agent, Streamlit agent UI, a shared `running_api` fixture, and the 20 tests. The gate is `pytest tests/phase1 tests/phase2 tests/phase3 --junitxml=results/phase3-results.xml`.
+  2. With a working LangSmith key: re-run P2 OBS-01/04 and P3 E2E-06.
 
 ---
 
