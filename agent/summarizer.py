@@ -3,6 +3,7 @@ import agent  # noqa: F401  (puts the Phase 1 backend on sys.path)
 from agent.config import agent_model, google_api_key
 from rag.config import chat_rate_limiter
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -18,11 +19,17 @@ SUMMARY:"""
 
 
 def _message_text(message) -> str:
-    # Gemini 3 models return a list of content blocks; `.text` joins the text parts.
+    # Plain string content avoids calling BaseMessage.text(), which is deprecated as a method in langchain-core 1.9.
+    content = getattr(message, "content", None)
+    if isinstance(content, str):
+        return content.strip()
     text = getattr(message, "text", None)
-    if callable(text):
-        text = text()
-    return (text if isinstance(text, str) else str(message.content)).strip()
+    if isinstance(text, str):
+        return text.strip()
+    if isinstance(content, list):
+        parts = [b.get("text", "") if isinstance(b, dict) else str(b) for b in content]
+        return "".join(parts).strip()
+    return str(content if content is not None else message).strip()
 
 
 def _first_lines(text: str) -> str:
@@ -47,7 +54,7 @@ def summarize_text(text: str) -> str:
     If the model is unavailable, falls back to a truncated copy so callers never fail on long context.
     """
     tracer = get_tracer("agent.summarizer")
-    log = get_logger("agent.summarizer").bind(poc_id="POC-01", phase=3)
+    log = get_logger("agent.summarizer").bind(poc_id=get_poc_id(), phase=3)
     with tracer.start_as_current_span("agent.summarize") as span:
         span.set_attribute("summarize.input_length", len(text))
         try:

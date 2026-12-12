@@ -1,11 +1,12 @@
-"""One-command setup for any laptop:  py -3.12 scripts\\bootstrap.py   (or python3.12 scripts/bootstrap.py)
+"""One-command setup for any laptop:  py -3.14 scripts\\bootstrap.py   (or python3.12 scripts/bootstrap.py)
 
 Run it with any Python 3.11-3.14. It creates a local virtual environment (reusing `.venv` or `venv` if one
-exists), installs the Python and frontend dependencies, creates `.env.local` from its template, builds the
-vector store when a Gemini key is present, then runs the environment check. Nothing here is committed: the
-virtual environment, node_modules and chroma_db are rebuilt locally from requirements.txt / package-lock.json.
+exists), installs the Python and frontend dependencies, creates `.env` from `.env.example` (and migrates any
+leftover `.env.local` keys into `.env`), builds the vector store when a Gemini key is present, then runs the
+environment check. Nothing generated here is committed.
 """
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -20,16 +21,68 @@ def venv_python(folder: Path) -> Path:
     return folder / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
-def has_gemini_key() -> bool:
-    """True if .env.local holds a non-empty GOOGLE_API_KEY (the vector store needs it to embed the manual)."""
-    path = ROOT / ".env.local"
+def _parse_non_empty_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
     if not path.exists():
-        return False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, _, value = line.partition("=")
-        if key.strip() == "GOOGLE_API_KEY" and value.strip().strip("\"'"):
-            return True
-    return False
+        return values
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip()
+        if key and val.strip("\"'"):
+            values[key] = val
+    return values
+
+
+def merge_env_values(env_path: Path, updates: dict[str, str]) -> int:
+    """Write non-empty `updates` into `env_path`, updating existing keys in place or appending new ones."""
+    if not updates:
+        return 0
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    applied: set[str] = set()
+    for idx, line in enumerate(lines):
+        match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+        if match and match.group(1) in updates:
+            key = match.group(1)
+            lines[idx] = f"{key}={updates[key]}"
+            applied.add(key)
+    missing = [k for k in updates if k not in applied]
+    if missing:
+        if lines and lines[-1].strip():
+            lines.append("")
+        for key in missing:
+            lines.append(f"{key}={updates[key]}")
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(updates)
+
+
+def setup_env_file() -> None:
+    env_file = ROOT / ".env"
+    example = ROOT / ".env.example"
+    legacy_local = ROOT / ".env.local"
+
+    if env_file.exists():
+        print("  .env already exists")
+    elif example.exists():
+        shutil.copy(example, env_file)
+        print("  created .env from .env.example: open .env and add GOOGLE_API_KEY and LANGCHAIN_API_KEY")
+
+    if legacy_local.exists():
+        updates = _parse_non_empty_env(legacy_local)
+        if not env_file.exists() and example.exists():
+            shutil.copy(example, env_file)
+        migrated = merge_env_values(env_file, updates)
+        legacy_local.unlink()
+        print(f"  migrated {migrated} non-empty setting(s) from leftover .env.local into .env and removed .env.local")
+
+
+def has_gemini_key() -> bool:
+    """True if `.env` holds a real non-empty GOOGLE_API_KEY (the vector store needs it to embed the manual)."""
+    values = _parse_non_empty_env(ROOT / ".env")
+    val = values.get("GOOGLE_API_KEY", "").strip("\"'")
+    return bool(val) and not val.startswith(("your-", "replace-"))
 
 
 def run(command: list, **kwargs) -> int:
@@ -46,7 +99,7 @@ def main() -> int:
     version = sys.version_info[:2]
     if not PY_MIN <= version <= PY_MAX:
         print(f"Python {sys.version.split()[0]} is not supported (need 3.11-3.14, never 3.15+).\n"
-              "Run this script with a supported interpreter, e.g.  py -3.12 scripts\\bootstrap.py")
+              "Run this script with a supported interpreter, e.g.  py -3.14 scripts\\bootstrap.py")
         return 1
 
     print("1/5 Virtual environment")
@@ -73,13 +126,8 @@ def main() -> int:
     elif run([npm, "install"], cwd=ROOT / "frontend"):
         print("  npm install failed; the Python parts still work.")
 
-    print("4/5 Private settings")
-    local, example = ROOT / ".env.local", ROOT / ".env.local.example"
-    if local.exists():
-        print("  .env.local already exists")
-    elif example.exists():
-        shutil.copy(example, local)
-        print("  created .env.local: open it and add GOOGLE_API_KEY and LANGCHAIN_API_KEY")
+    print("4/5 Environment file (.env)")
+    setup_env_file()
 
     print("5/5 Environment check")
     status = run([python, ROOT / "scripts" / "doctor.py"])

@@ -35,10 +35,15 @@ poc-01-loan-app/
 ├── CLAUDE.md                        # Auto-loaded by Claude Opus in VS Code
 ├── GEMINI.md                        # Auto-loaded by Antigravity
 ├── SETUP.md                         # Two-laptop setup & run commands
-├── .env.example                     # Phase 1–5 environment variable template
+├── .env.example                     # Phase 1–5 environment variable template (copy to gitignored .env)
+├── .gitattributes                   # Consistent LF line endings across laptops
 ├── .gitignore                       # Excludes .env, venvs, *.db, chroma_db/, results/, specs/
 ├── pytest.ini                       # pythonpath = . backend
-├── requirements.txt                 # Unified Python dependencies (Phases 1–5)
+├── requirements.txt                 # Unified Python dependencies (Phases 1–5, Python 3.11–3.14)
+├── requirements-lock.txt            # Optional exact-version snapshot (Python 3.14 on Windows)
+├── scripts/
+│   ├── bootstrap.py                 # One-command setup & .env initializer across laptops
+│   └── doctor.py                    # Stdlib-only preflight environment & connectivity check
 │
 ├── backend/                         # PHASE 1: FastAPI + SQLAlchemy 2.0 + SQLite
 │   ├── requirements.txt             # Backend/core dependencies
@@ -751,7 +756,13 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
   - **LangSmith resolved (2026-12-12):** the 6 trace checks failed only because the account is in LangSmith's **APAC region** (`apac.smith.langchain.com`), and the key was being sent to the US endpoint, which answers 403. The key itself was valid (HTTP 200 on `https://apac.api.smith.langchain.com`). Fix: `LANGCHAIN_ENDPOINT=https://apac.api.smith.langchain.com` in `.env`; no code change. `.env.example` now documents the US/EU/APAC endpoints. **If a new machine gets 403 on every LangSmith call, check the region first.**
     - Final gate: `pytest tests/phase1 tests/phase2 tests/phase3 tests/phase4 tests/phase5 -v --junitxml=results/phase5-results.xml` -> **114 passed, 0 failed (about 5.8 min)**.
     - The three trace checks that had never run now pass against real LangSmith: P2 OBS-04, P4 OBS-02 (`session_id` run metadata) and P5 E2E-04 (a run for `evaluate_loan_application` and each of the four agents).
-- **Next Step:** none required. Optional follow-ups:
+  - **Forensic Audit & Cross-Laptop Hardening (2026-12-12, Google Antigravity, work laptop, Python 3.14.10):**
+    - Reverted the temporary `.env.local` / committed-`.env` split back to the standard Phase 1 checklist pattern: committed `.env.example` (`PHASE=1`, `127.0.0.1` URLs, `gemini-3.5-flash-lite`, `models/gemini-embedding-001`, `LANGCHAIN_ENDPOINT=https://apac.api.smith.langchain.com`, `GEMINI_REQUESTS_PER_MINUTE=12`, blank key placeholders) + gitignored `.env`. `scripts/bootstrap.py` automatically creates `.env` from `.env.example` and migrates any leftover `.env.local` keys into `.env` on `git pull`.
+    - Fixed Phase 4 `write_guard` (`mcp_server/mcp_client.py` + `chat_interface.py`) so `"under_review"` (underscore word boundary), 2-turn rejections/submissions after follow-up prompts, and pronoun IDs from prior conversation turns all succeed while mid-turn prompt injection from tool outputs remains blocked.
+    - Fixed offline `pytest` regressions: `build_agent()` / `build_executor()` construct cleanly without `GOOGLE_API_KEY`, `build_rag_chain()` guards `ensure_ingested()` behind `google_api_key()`, `test_ui_regression.py` stubs `google_api_key`, and `CHAT-01/03/06` run offline without skipping.
+    - Replaced hardcoded `poc_id="POC-01"` across Phases 2–5 with dynamic `get_poc_id()`, auto-disabled `LANGCHAIN_TRACING_V2` when `LANGCHAIN_API_KEY` is blank, switched per-phase `conftest.py` fixtures to `scope="package"`, escaped `{esc(who)}` + guarded `sys.path` / `load_environment()` / `main()` in `frontend_streamlit/app.py`, added `"loans"` / `"pending"` handling in `agent/tools.py::_parse_filters`, removed `LangChainDeprecationWarning` in `agent/summarizer.py`, and logged `mcp_server_starting` (`--http`) and `database_initialized` (Phase 1 startup).
+    - Verified on work laptop: `npm run build` passes, `scripts/doctor.py` passes (0 blocking problems), `pytest tests/phase1` -> **20/20 passed**, and `pytest tests/phase2 tests/phase3 tests/phase4 tests/phase5` offline -> **46 passed, 48 skipped, 0 failed, 0 errors** (all 114 items collected cleanly), plus full mock-LLM/FastMCP/AppTest smoke checks across Phases 1–5.
+- **Next Step:** On the personal laptop, `git pull`, run `python scripts\bootstrap.py --no-ingest` once (migrates `.env.local` keys into `.env`), and run the final live 5-phase gate (`pytest tests\phase1 tests\phase2 tests\phase3 tests\phase4 tests\phase5 -v --junitxml=results\phase5-results.xml`) to confirm **114/114 passed**. Optional follow-ups:
   1. Decide whether unverified KYC should block approval (see the Phase 5 rules above).
   2. Add a date of birth to applicants if a real age check is wanted.
   3. If your Gemini plan allows more than 15 requests per minute per model, raise `GEMINI_REQUESTS_PER_MINUTE` in `.env` to shorten the full run.

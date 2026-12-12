@@ -23,11 +23,12 @@ requires_langsmith = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(autouse=True, scope="session")
+@pytest.fixture(autouse=True, scope="package")
 def _phase2_env():
     """Route traces to the Phase 2 LangSmith project even if .env has moved on to a later phase."""
     previous = {k: os.environ.get(k) for k in ("LANGCHAIN_PROJECT", "LANGCHAIN_TRACING_V2", "PHASE")}
-    os.environ.update({"LANGCHAIN_PROJECT": LANGSMITH_PROJECT, "LANGCHAIN_TRACING_V2": "true", "PHASE": "2"})
+    tracing = "true" if _real(os.getenv("LANGCHAIN_API_KEY")) else "false"
+    os.environ.update({"LANGCHAIN_PROJECT": LANGSMITH_PROJECT, "LANGCHAIN_TRACING_V2": tracing, "PHASE": "2"})
     yield
     for key, value in previous.items():
         if value is None:
@@ -36,7 +37,7 @@ def _phase2_env():
             os.environ[key] = value
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def ingested():
     """Make sure the Chroma collection holds the manual; ingest once if it is empty."""
     from rag.ingest import ingest_manual
@@ -47,19 +48,19 @@ def ingested():
     return True
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def rag_chain(ingested):
     from rag.rag_chain import build_rag_chain
 
     return build_rag_chain()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def chain(rag_chain):
     return rag_chain[0]
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def retriever(rag_chain):
     return rag_chain[1]
 

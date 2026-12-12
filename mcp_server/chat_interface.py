@@ -24,6 +24,7 @@ from mcp_server.mcp_client import MCP_TOOLS, WRITE_TOOLS  # noqa: E402
 
 from agent.config import google_api_key  # noqa: E402
 from rag.config import chat_rate_limiter  # noqa: E402
+from app.config import get_poc_id  # noqa: E402
 from app.utils.logging_config import get_logger  # noqa: E402
 from app.utils.otel_config import get_tracer  # noqa: E402
 from langchain_classic.agents import AgentExecutor, create_react_agent  # noqa: E402
@@ -124,7 +125,10 @@ def new_session_id() -> str:
 
 def build_executor() -> AgentExecutor:
     llm = ChatGoogleGenerativeAI(
-        model=agent_model(), google_api_key=google_api_key(), temperature=0, rate_limiter=chat_rate_limiter(),
+        model=agent_model(),
+        google_api_key=google_api_key() or "missing-google-api-key",
+        temperature=0,
+        rate_limiter=chat_rate_limiter(),
     )
     agent = create_react_agent(llm, MCP_TOOLS, PromptTemplate.from_template(REACT_TEMPLATE))
     return AgentExecutor(
@@ -152,7 +156,8 @@ def process_message(message: str, session_id: str, executor, chat_history: Optio
     History lives in `SESSION_HISTORIES[session_id]`. `chat_history` (a list of role/content dicts) seeds a
     session the store has not seen yet, for example after a server restart.
     """
-    log = get_logger("mcp.chat").bind(poc_id="POC-01", phase=4, session_id=session_id)
+    poc_id = get_poc_id()
+    log = get_logger("mcp.chat").bind(poc_id=poc_id, phase=4, session_id=session_id)
     tracer = get_tracer("mcp.chat")
     start = time.perf_counter()
     message = message or ""
@@ -175,15 +180,21 @@ def process_message(message: str, session_id: str, executor, chat_history: Optio
             steps: list = []
         else:
             token = current_session_id.set(session_id)
-            user_text = " ".join([t["content"] for t in history[-2 * HISTORY_TURNS:] if t["role"] == "user"] + [message])
-            write_token = write_context.set({"message": message, "evidence": user_text})
+            recent_turns = history[-2 * HISTORY_TURNS:]
+            prior_users = [t["content"] for t in recent_turns if t["role"] == "user"]
+            evidence_text = " ".join([*(str(t["content"]) for t in recent_turns), message])
+            write_token = write_context.set({
+                "message": message,
+                "prev_user": prior_users[-1] if prior_users else "",
+                "evidence": evidence_text,
+            })
             recorder = ToolRecorder()
             try:
                 result = executor.invoke(
                     {"input": _with_history(message, history)},
                     config={
                         "run_name": "mcp_chat_executor",
-                        "metadata": {"poc_id": "POC-01", "phase": 4, "session_id": session_id},
+                        "metadata": {"poc_id": poc_id, "phase": 4, "session_id": session_id},
                         "tags": [f"session:{session_id}"],
                         "callbacks": [recorder],
                     },
@@ -229,7 +240,7 @@ def _tag_run(session_id: str) -> None:
 
         run = get_current_run_tree()
         if run is not None:
-            run.add_metadata({"poc_id": "POC-01", "phase": 4, "session_id": session_id})
+            run.add_metadata({"poc_id": get_poc_id(), "phase": 4, "session_id": session_id})
     except Exception:  # noqa: BLE001
         pass
 
@@ -313,7 +324,7 @@ def run_ui() -> None:
                 "plain language. Changes are made through the loan API, so your role limits what you can do.")
 
     if not google_api_key():
-        st.error("GOOGLE_API_KEY is not set. Add it to .env.local (see SETUP.md), then reload this page.",
+        st.error("GOOGLE_API_KEY is not set. Add it to .env (see SETUP.md), then reload this page.",
                  icon=":material/key:")
         return
 

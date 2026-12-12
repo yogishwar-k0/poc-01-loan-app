@@ -25,6 +25,7 @@ def test_streamlit_chat_keeps_history_across_reruns(running_api, monkeypatch):
 
     stub = StubExecutor()
     monkeypatch.setattr(chat_interface, "build_executor", lambda: stub)
+    monkeypatch.setattr(chat_interface, "google_api_key", lambda: "stub-key")
     st.cache_resource.clear()
     script = str(chat_interface.__file__)
 

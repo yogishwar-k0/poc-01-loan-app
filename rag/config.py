@@ -5,7 +5,7 @@ import threading
 from rag import ROOT  # noqa: F401  (also puts the Phase 1 backend on sys.path)
 from app.config import load_environment, resolve_repo_path
 
-load_environment()  # .env.local (private) then .env (shared); real environment variables win
+load_environment()  # loads repo-root .env; real environment variables win
 # Chroma reads this when it builds a client; keep usage pings off corporate networks.
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 

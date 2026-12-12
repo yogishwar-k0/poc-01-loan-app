@@ -9,6 +9,7 @@ from multi_agent.config import agent_model
 from multi_agent.state import LoanProcessingState
 from rag.config import chat_rate_limiter
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -17,7 +18,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 @contextmanager
 def activation(agent_name: str):
     """Span `agent.<name>.activate` with `agent.name` and `agent.duration_ms`, plus start/finish log lines."""
-    log = get_logger(f"multi_agent.{agent_name}").bind(poc_id="POC-01", phase=5, agent=agent_name)
+    log = get_logger(f"multi_agent.{agent_name}").bind(poc_id=get_poc_id(), phase=5, agent=agent_name)
     start = time.perf_counter()
     log.info("agent_started", operation=f"{agent_name}_started")
     with get_tracer("multi_agent").start_as_current_span(f"agent.{agent_name}.activate") as span:
@@ -45,7 +46,7 @@ def update(state: LoanProcessingState, agent_name: str, message: str, **changes)
 
 def write_text(prompt: str, temperature: float = 0) -> str | None:
     """Ask Gemini for a short piece of prose. Returns None on any failure so callers can use a template."""
-    log = get_logger("multi_agent.llm").bind(poc_id="POC-01", phase=5)
+    log = get_logger("multi_agent.llm").bind(poc_id=get_poc_id(), phase=5)
     try:
         llm = ChatGoogleGenerativeAI(
             model=agent_model(), google_api_key=google_api_key(), temperature=temperature,

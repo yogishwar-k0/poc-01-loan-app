@@ -2,9 +2,10 @@
 specs/
 results/
 
-# Environment: `.env` (shared settings, no secrets) IS committed; private values live in `.env.local`
-.env.local
-.env.*.local
+# Environment & Secrets (`.env.example` is committed; local `.env` files are never staged)
+.env
+.env.*
+!.env.example
 
 # Python Virtual Environments & Bytecode
 venv/

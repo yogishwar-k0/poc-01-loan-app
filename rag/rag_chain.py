@@ -6,6 +6,7 @@ from rag.config import (
     LANGSMITH_PROJECT, NO_ANSWER, chat_model, chat_rate_limiter, google_api_key, short_model_name, top_k,
 )
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
@@ -64,7 +65,8 @@ def build_rag_chain() -> tuple[Runnable, VectorStoreRetriever]:
     """
     from rag.ingest import ensure_ingested
 
-    ensure_ingested()  # an empty store would silently answer every question with "I don't have information"
+    if google_api_key():
+        ensure_ingested()  # an empty store would silently answer every question with "I don't have information"
     retriever = SafeRetriever(vectorstore=get_vectorstore(), search_type="similarity", search_kwargs={"k": top_k()})
     llm = ChatGoogleGenerativeAI(
         model=chat_model(), google_api_key=google_api_key(), temperature=0.1, rate_limiter=chat_rate_limiter(),
@@ -81,7 +83,7 @@ def build_rag_chain() -> tuple[Runnable, VectorStoreRetriever]:
         return {"context": format_docs(docs), "question": question}
 
     chain = (RunnableLambda(prepare, name="retrieve_context") | prompt | llm | StrOutputParser()).with_config(
-        run_name="loan_rag_chain", tags=["phase-2", "rag"], metadata={"poc_id": "POC-01", "phase": 2},
+        run_name="loan_rag_chain", tags=["phase-2", "rag"], metadata={"poc_id": get_poc_id(), "phase": 2},
     )
     return chain, retriever
 
@@ -95,7 +97,7 @@ def build_rag_chain() -> tuple[Runnable, VectorStoreRetriever]:
 def answer_question(question: str, chain: Runnable, retriever: VectorStoreRetriever, session_id: str | None = None) -> dict:
     """Answer one question from the manual, with OTel spans per stage and a `question_answered` log line."""
     tracer = get_tracer("rag.query")
-    log = get_logger("rag.query").bind(poc_id="POC-01", phase=2, session_id=session_id)
+    log = get_logger("rag.query").bind(poc_id=get_poc_id(), phase=2, session_id=session_id)
     start = time.perf_counter()
     log.info("question_received", operation="question_received", question_length=len(question or ""))
 

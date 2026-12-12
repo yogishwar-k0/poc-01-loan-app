@@ -14,11 +14,16 @@ def test_tc_01_p3_exec_01_application_details_formatted(running_api):
 
 def test_tc_01_p3_exec_02_list_applications_with_filter(running_api):
     """TC-01-P3-EXEC-02: listing with a status filter returns only matching applications."""
+    from agent.tools import _parse_filters
+
     result = list_applications.invoke({"status": "submitted", "loan_type": ""})
 
     assert isinstance(result, str) and result
     assert "status=submitted" in result
     assert "under_review" not in result
+    assert _parse_filters("all loans", "") == ("", "", None)
+    assert _parse_filters("pending review", "") == ("under_review", "", None)
+    assert _parse_filters("pending", "") == ("submitted", "", None)
 
 
 def test_tc_01_p3_exec_03_dashboard_summary(running_api):

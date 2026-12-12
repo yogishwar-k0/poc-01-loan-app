@@ -4,7 +4,7 @@ import os
 from agent import ROOT  # noqa: F401  (also puts the Phase 1 backend on sys.path)
 from app.config import load_environment
 
-load_environment()  # .env.local (private) then .env (shared); real environment variables win
+load_environment()  # loads repo-root .env; real environment variables win
 
 LANGSMITH_PROJECT = "AI-Readiness-POC-01-P3"
 SUMMARY_THRESHOLD = 2000

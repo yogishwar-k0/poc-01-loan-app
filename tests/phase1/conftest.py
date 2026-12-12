@@ -23,6 +23,7 @@ APPLICANT_PAYLOAD = {
 def db_engine(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    monkeypatch.setenv("PHASE", "1")
     # One shared in-memory connection so the API and the test session see the same data.
     engine = build_engine("sqlite://", poolclass=StaticPool)
     import app.models  # noqa: F401

@@ -19,6 +19,7 @@ import mcp_server  # noqa: F401  (puts the repo root and the Phase 1 backend on 
 from agent.config import api_base, api_timeout, api_token
 from fastmcp import FastMCP
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 
@@ -53,7 +54,7 @@ def _api(tool_name: str, method: str, path: str, params: dict | None = None, bod
     """
     base = api_base()
     token = api_token()
-    log = get_logger("mcp.server").bind(poc_id="POC-01", phase=4)
+    log = get_logger("mcp.server").bind(poc_id=get_poc_id(), phase=4)
     tracer = get_tracer("mcp.server")
     session_id = current_session_id.get()
     start = time.perf_counter()
@@ -175,8 +176,13 @@ def main() -> None:
     parser.add_argument("--http", action="store_true", help="serve over HTTP instead of stdio")
     args = parser.parse_args()
     if args.http:
-        mcp.run(transport="http", host=os.getenv("MCP_SERVER_HOST", "127.0.0.1"),
-                port=int(os.getenv("MCP_SERVER_PORT", "8080")))
+        host = os.getenv("MCP_SERVER_HOST", "127.0.0.1")
+        port = int(os.getenv("MCP_SERVER_PORT", "8080"))
+        get_logger("mcp.server").info(
+            "mcp_server_starting", operation="mcp_server_start", host=host, port=port,
+            tool_count=len(TOOL_FUNCTIONS), poc_id=get_poc_id(), phase=4,
+        )
+        mcp.run(transport="http", host=host, port=port)
     else:
         mcp.run()
 

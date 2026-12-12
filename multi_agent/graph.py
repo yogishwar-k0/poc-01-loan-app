@@ -6,6 +6,7 @@ START -> data_collector -> (continue) -> risk_assessor -> compliance_checker -> 
 from functools import lru_cache
 
 import multi_agent  # noqa: F401  (puts the repo root and the Phase 1 backend on sys.path)
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langgraph.graph import END, START, StateGraph
@@ -33,7 +34,7 @@ def should_continue_after_data_collection(state: LoanProcessingState) -> str:
         span.set_attribute("supervisor.to_agent", to_agent)
         span.set_attribute("supervisor.routing_reason", reason)
     get_logger("multi_agent.supervisor").info(
-        "supervisor_routing", operation="supervisor_routing", poc_id="POC-01", phase=5,
+        "supervisor_routing", operation="supervisor_routing", poc_id=get_poc_id(), phase=5,
         from_agent="data_collector", to_agent=to_agent, reason=reason,
     )
     return "end" if errors else "continue"
@@ -70,14 +71,15 @@ def _compiled_graph():
 def evaluate_loan_application(application_id: str | int) -> LoanProcessingState:
     """Run one application through the underwriting graph and return the final state."""
     application_id = str(application_id)
-    log = get_logger("multi_agent.graph").bind(poc_id="POC-01", phase=5)
+    poc_id = get_poc_id()
+    log = get_logger("multi_agent.graph").bind(poc_id=poc_id, phase=5)
     log.info("evaluation_started", operation="evaluate_loan_application", application_id=application_id)
     with get_tracer("multi_agent.graph").start_as_current_span("graph.execute") as span:
         span.set_attribute("graph.input_node", "START")
         span.set_attribute("graph.application_id", application_id)
         result = _compiled_graph().invoke(
             initial_state(application_id),
-            config={"metadata": {"poc_id": "POC-01", "phase": 5, "application_id": application_id}},
+            config={"metadata": {"poc_id": poc_id, "phase": 5, "application_id": application_id}},
         )
         executed = list(dict.fromkeys(m["agent"] for m in result.get("messages", [])))
         span.set_attribute("graph.final_decision", result.get("final_decision", ""))

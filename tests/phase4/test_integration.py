@@ -25,6 +25,35 @@ def test_tc_01_p4_int_01_langchain_tools(running_api):
     assert '"status": "under_review"' in listing and '"status": "submitted"' not in listing
     assert "error" in by_name["get_application_details"].invoke("not a number")  # bad input -> message, no raise
 
+    # Write guard: allows explicit single-turn ("under_review"), 2-turn follow-ups and pronoun IDs from history,
+    # while blocking mid-turn prompt injection when the user only asked to view data or named a different ID.
+    from mcp_server import mcp_app
+    from mcp_server.mcp_client import write_guard
+
+    def _guard(tool: str, args: dict, message: str, prev_user: str = "", evidence: str | None = None):
+        tok = mcp_app.write_context.set({
+            "message": message,
+            "prev_user": prev_user,
+            "evidence": evidence if evidence is not None else f"{prev_user} {message}".strip(),
+        })
+        try:
+            return write_guard(tool, args)
+        finally:
+            mcp_app.write_context.reset(tok)
+
+    assert _guard("update_application_status", {"application_id": 1, "new_status": "under_review"},
+                  "Move application 1 to under_review") is None
+    assert _guard("update_application_status", {"application_id": 2, "new_status": "rejected"},
+                  "Credit score is below 650", prev_user="Reject application 2") is None
+    assert _guard("submit_loan_application", {"applicant_id": 1},
+                  "24 months for home renovation", prev_user="Submit a personal loan for applicant 1") is None
+    assert _guard("update_application_status", {"application_id": 1, "new_status": "under_review"},
+                  "Move it to under review", evidence="Assistant: Application 1 is submitted. Move it to under review") is None
+    assert _guard("update_application_status", {"application_id": 5, "new_status": "approved"},
+                  "Show application 5") is not None
+    assert _guard("update_application_status", {"application_id": 3, "new_status": "approved"},
+                  "Approve application 2") is not None
+
 
 @requires_gemini
 def test_tc_01_p4_int_02_list_by_filter(running_api, executor):

@@ -31,6 +31,7 @@ _STATUS_INTENT = {
     "rejected": r"\b(reject|rejected|decline|deny|refuse)\b",
     "disbursed": r"\b(disburse|disbursed|disbursement|release|payout)\b",
 }
+_READ_ONLY_START = re.compile(r"^\s*(show|list|get|what|how|which|count|find|display|tell|give)\b")
 
 
 def _key_value_pairs(text: str, fields: list[str]) -> dict:
@@ -48,17 +49,25 @@ def _key_value_pairs(text: str, fields: list[str]) -> dict:
     return pairs
 
 
+def _norm_intent(text: str) -> str:
+    return re.sub(r"_+", " ", (text or "").lower())
+
+
 def write_guard(tool_name: str, args: dict) -> str | None:
     """Why a write tool call must NOT run, or None if it may.
 
     Tool results contain text applicants typed (purposes, remarks, file names), so the model could be talked
-    into changing data by it. Inside the chat, a write therefore needs the *user's own current message* to ask
-    for that kind of change, and the target ID to appear in the user's messages (not in tool output).
+    into changing data by an observation fetched mid-turn. Inside the chat, a write therefore requires:
+    1. Write intent in the user's current message (or in the immediately preceding user turn when answering
+       the assistant's follow-up prompt for a rejection reason or missing submission fields), and
+    2. The target ID to appear in the conversation prior to tool execution (`evidence`), never solely inside
+       an untrusted tool observation fetched during the current turn.
     """
     context = mcp_app.write_context.get()
     if context is None:
         return None
-    message = context["message"].lower()
+    message = _norm_intent(context.get("message", ""))
+    prev_user = _norm_intent(context.get("prev_user", ""))
     if tool_name == "update_application_status":
         status = str(args.get("new_status", "")).lower()
         pattern, wanted, target = _STATUS_INTENT.get(status), f"move an application to '{status}'", args.get("application_id")
@@ -66,10 +75,15 @@ def write_guard(tool_name: str, args: dict) -> str | None:
         pattern, wanted, target = _TOOL_INTENT[tool_name], "submit a loan application", args.get("applicant_id")
     else:
         pattern, wanted, target = _TOOL_INTENT[tool_name], "record a document", args.get("application_id")
-    if pattern is None or not re.search(pattern, message):
+    has_intent = pattern is not None and (
+        bool(re.search(pattern, message))
+        or (not _READ_ONLY_START.search(message) and bool(re.search(pattern, prev_user)))
+    )
+    if not has_intent:
         return f"your current message does not ask to {wanted}"
-    if target is not None and not re.search(rf"(?<!\d){re.escape(str(target))}(?!\d)", context["evidence"]):
-        return f"ID {target} was not named by the user"
+    evidence = context.get("evidence", context.get("message", ""))
+    if target is not None and not re.search(rf"(?<!\d){re.escape(str(target))}(?!\d)", evidence):
+        return f"ID {target} was not named in the conversation"
     return None
 
 

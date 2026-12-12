@@ -7,6 +7,7 @@ from agent.prompts import REACT_PROMPT
 from agent.tools import TOOLS
 from rag.config import chat_rate_limiter
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langchain_classic.agents import AgentExecutor, create_react_agent
@@ -21,7 +22,10 @@ PARSING_ERROR_HINT = (
 
 def build_agent() -> AgentExecutor:
     llm = ChatGoogleGenerativeAI(
-        model=agent_model(), google_api_key=google_api_key(), temperature=0, rate_limiter=chat_rate_limiter(),
+        model=agent_model(),
+        google_api_key=google_api_key() or "missing-google-api-key",
+        temperature=0,
+        rate_limiter=chat_rate_limiter(),
     )
     react_agent = create_react_agent(llm, TOOLS, REACT_PROMPT)
     return AgentExecutor(
@@ -50,7 +54,8 @@ def run_agent(query: str, executor: AgentExecutor) -> dict:
     Returns `{"output", "intermediate_steps", "tools_used"}`. Emits one `agent.reasoning` span per step.
     """
     tracer = get_tracer("agent.executor")
-    log = get_logger("agent.executor").bind(poc_id="POC-01", phase=3)
+    poc_id = get_poc_id()
+    log = get_logger("agent.executor").bind(poc_id=poc_id, phase=3)
     start = time.perf_counter()
     if not (query or "").strip():
         return {"output": "Please ask a question about a loan application or loan policy.",
@@ -61,7 +66,7 @@ def run_agent(query: str, executor: AgentExecutor) -> dict:
         result = executor.invoke(
             {"input": query},
             config={"run_name": "loan_agent_executor", "tags": ["phase-3", "agent"],
-                    "metadata": {"poc_id": "POC-01", "phase": 3}},
+                    "metadata": {"poc_id": poc_id, "phase": 3}},
         )
     except Exception as exc:
         log.error("agent_error", operation="agent_query", status="error", error_type=type(exc).__name__,

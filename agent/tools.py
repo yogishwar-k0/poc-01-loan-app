@@ -15,18 +15,20 @@ import agent  # noqa: F401  (puts the Phase 1 backend on sys.path)
 from agent.config import SUMMARY_THRESHOLD, api_base, api_timeout, api_token
 from agent.summarizer import summarize_text
 
+from app.config import get_poc_id
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
 from langchain_core.tools import tool
 
 STATUSES = ("submitted", "under_review", "approved", "rejected", "disbursed")
 LOAN_TYPES = ("personal", "home", "auto")
-# One pass with word boundaries, so "pending review" cannot be re-matched by the shorter "review".
-_SUBMITTED_ALIASES = re.compile(r"\b(?:newly submitted|new|awaiting review)\b")
-# words that carry no filter meaning ("status=all", "all applications", "loan_type: ")
-_NOISE_WORDS = {"all", "any", "none", "everything", "empty", "blank", "applications", "application", "status",
-                "loan", "type", "loan_type", "filter", "filters", "show", "list", "the", "please"}
+# One pass with word boundaries: _UNDER_REVIEW_ALIASES runs first ("pending review" -> under_review),
+# then _SUBMITTED_ALIASES maps standalone "pending" / "new" -> submitted.
 _UNDER_REVIEW_ALIASES = re.compile(r"\b(?:pending review|under review|in review|review)\b")
+_SUBMITTED_ALIASES = re.compile(r"\b(?:newly submitted|new|awaiting review|pending)\b")
+# words that carry no filter meaning ("status=all", "all applications", "all loans", "loan_type: ")
+_NOISE_WORDS = {"all", "any", "none", "everything", "empty", "blank", "applications", "application", "status",
+                "loan", "loans", "type", "loan_type", "filter", "filters", "show", "list", "the", "please"}
 
 
 # --------------------------------------------------------------------------- HTTP helpers
@@ -46,7 +48,7 @@ def _call_api(method: str, path: str, params: dict | None = None, not_found: str
     """Call the Phase 1 API and return parsed JSON, or `{"error": ...}`. Never raises."""
     base = _get_api_base()
     url = f"{base}{path}"
-    log = get_logger("agent.api").bind(poc_id="POC-01", phase=phase)
+    log = get_logger("agent.api").bind(poc_id=get_poc_id(), phase=phase)
     with get_tracer("agent.api").start_as_current_span("api.call") as span:
         span.set_attribute("api.endpoint", path)
         span.set_attribute("api.method", method)
@@ -86,7 +88,7 @@ def _call_api(method: str, path: str, params: dict | None = None, not_found: str
 
 def _traced(tool_name: str, tool_input, fn) -> str:
     """Run a tool body inside an `agent.tool_call` span and log the call."""
-    log = get_logger("agent.tools").bind(poc_id="POC-01", phase=3)
+    log = get_logger("agent.tools").bind(poc_id=get_poc_id(), phase=3)
     start = time.perf_counter()
     with get_tracer("agent.tools").start_as_current_span("agent.tool_call") as span:
         span.set_attribute("tool.name", tool_name)

@@ -1,11 +1,10 @@
 """Preflight check for any laptop: `python scripts/doctor.py`  (exit code 1 if something blocks the project).
 
 Standard library only, so it also runs before the dependencies are installed. It never prints secrets.
-It checks the Python version, the installed packages, Node, the .env files, the two API keys (and whether the
-network lets Gemini and LangSmith through) and the vector store.
+It checks the Python version, the installed packages, Node, `.env.example` / `.env`, the two API keys (and
+whether the network lets Gemini and LangSmith through) and the vector store.
 """
 import importlib.metadata as md
-import json
 import os
 import shutil
 import sys
@@ -33,16 +32,15 @@ def report(level: str, message: str, hint: str = "") -> None:
 
 
 def load_env() -> None:
-    """Same precedence as the app: real environment, then .env.local, then .env."""
-    for name in (".env.local", ".env"):
-        path = ROOT / name
-        if not path.exists():
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    """Same precedence as the app: real environment variables win over `.env`."""
+    path = ROOT / ".env"
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
 def real(value: str | None) -> bool:
@@ -66,7 +64,7 @@ def check_python() -> None:
     label = f"Python {sys.version.split()[0]}"
     if version < PY_MIN or version > PY_MAX:
         report("FAIL", f"{label} is outside the supported range 3.11-3.14",
-               "install 3.12, 3.13 or 3.14 and create the virtual environment with it, e.g. `py -3.12 scripts\\bootstrap.py`")
+               "install 3.12, 3.13 or 3.14 and create the virtual environment with it, e.g. `py -3.14 scripts\\bootstrap.py`")
     else:
         report("OK", label)
     if sys.prefix == sys.base_prefix:
@@ -104,19 +102,24 @@ def check_node() -> None:
 
 
 def check_env_files() -> None:
-    report("OK" if (ROOT / ".env").exists() else "FAIL", ".env (shared settings) present" if (ROOT / ".env").exists()
-           else ".env is missing", "" if (ROOT / ".env").exists() else "restore it from git: git checkout -- .env")
-    if (ROOT / ".env.local").exists():
-        report("OK", ".env.local (private keys) present")
+    example, env_file, legacy_local = ROOT / ".env.example", ROOT / ".env", ROOT / ".env.local"
+    report("OK" if example.exists() else "FAIL",
+           ".env.example template present" if example.exists() else ".env.example is missing",
+           "" if example.exists() else "restore it from git: git checkout -- .env.example")
+    if env_file.exists():
+        report("OK", ".env (local gitignored config) present")
     else:
-        report("WARN", ".env.local is missing: no API keys, so live Gemini/LangSmith features are off",
-               "copy .env.local.example to .env.local and add your keys")
+        report("WARN", ".env is missing: copy .env.example to .env and add your keys",
+               "Copy-Item .env.example .env  (or run python scripts/bootstrap.py)")
+    if legacy_local.exists():
+        report("WARN", "leftover .env.local found (only .env is read now)",
+               "run `python scripts/bootstrap.py --skip-node --no-ingest` to migrate its keys into .env")
 
 
 def check_gemini() -> None:
     key = os.getenv("GOOGLE_API_KEY")
     if not real(key):
-        report("WARN", "GOOGLE_API_KEY not set: RAG, agent, chat and underwriting need it", "add it to .env.local")
+        report("WARN", "GOOGLE_API_KEY not set: RAG, agent, chat and underwriting prose need it", "add it to .env")
         return
     status, content_type, body = http("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
                                       {"x-goog-api-key": key})
@@ -139,7 +142,7 @@ def check_langsmith() -> None:
     key = os.getenv("LANGCHAIN_API_KEY")
     endpoint = (os.getenv("LANGCHAIN_ENDPOINT") or LANGSMITH_REGIONS["US"]).rstrip("/")
     if not real(key):
-        report("WARN", "LANGCHAIN_API_KEY not set: tracing is off and the LangSmith tests skip", "add it to .env.local")
+        report("WARN", "LANGCHAIN_API_KEY not set: tracing is off and the LangSmith tests skip", "add it to .env")
         return
     headers = {"x-api-key": key}
     if os.getenv("LANGSMITH_WORKSPACE_ID"):

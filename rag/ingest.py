@@ -14,6 +14,7 @@ from rag.config import (  # noqa: E402
     COLLECTION_NAME, chunk_overlap, chunk_size, embedding_model, short_model_name,
 )
 
+from app.config import get_poc_id  # noqa: E402
 from app.utils.logging_config import get_logger, log_operation  # noqa: E402
 from app.utils.otel_config import get_tracer  # noqa: E402
 from langchain_community.document_loaders import TextLoader  # noqa: E402
@@ -38,11 +39,12 @@ def ingest_manual(manual_path: str = DEFAULT_MANUAL) -> int:
     duplicating them; IDs left over from a previously longer manual are removed.
     """
     tracer = get_tracer("rag.ingest")
-    log = get_logger("rag.ingest").bind(poc_id="POC-01", phase=2)
+    poc_id = get_poc_id()
+    log = get_logger("rag.ingest").bind(poc_id=poc_id, phase=2)
     path = _resolve(manual_path)
     log.info("ingestion_started", operation="ingestion_started", file_path=str(manual_path))
 
-    with log_operation("ingest_manual", poc_id="POC-01", phase=2, collection=COLLECTION_NAME) as result:
+    with log_operation("ingest_manual", poc_id=poc_id, phase=2, collection=COLLECTION_NAME) as result:
         with tracer.start_as_current_span("rag.document_load") as span:
             file_size = os.path.getsize(path)
             span.set_attribute("rag.source", str(manual_path))
@@ -95,10 +97,12 @@ def indexed_chunk_count() -> int:
 
 
 def ensure_ingested() -> int:
-    """Build the vector store if it is empty (a fresh checkout has no chroma_db). Returns the chunk count."""
+    """Build the vector store if it is empty and a Gemini key is configured. Returns the chunk count."""
+    from rag.config import google_api_key
+
     count = indexed_chunk_count()
-    if count == 0:
-        get_logger("rag.ingest").info("auto_ingest", operation="auto_ingest", poc_id="POC-01", phase=2)
+    if count == 0 and google_api_key():
+        get_logger("rag.ingest").info("auto_ingest", operation="auto_ingest", poc_id=get_poc_id(), phase=2)
         count = ingest_manual()
     return count
 

@@ -109,7 +109,7 @@ def main() -> None:
                 "policy. The assistant looks things up before answering.")
 
     if not google_api_key():
-        st.error("GOOGLE_API_KEY is not set. Add it to .env.local (see SETUP.md), then reload this page.",
+        st.error("GOOGLE_API_KEY is not set. Add it to .env (see SETUP.md), then reload this page.",
                  icon=":material/key:")
         return
 

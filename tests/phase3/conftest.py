@@ -5,13 +5,13 @@ from agent.config import LANGSMITH_PROJECT
 from tests.live_helpers import phase_env
 
 
-@pytest.fixture(autouse=True, scope="session")
+@pytest.fixture(autouse=True, scope="package")
 def _phase3_env():
     """Route traces to AI-Readiness-POC-01-P3 and tag logs with phase 3, whatever .env says."""
     yield from phase_env(LANGSMITH_PROJECT, 3)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def executor(running_api):
     from agent.agent import build_agent
 

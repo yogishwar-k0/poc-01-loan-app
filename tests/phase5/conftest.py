@@ -7,7 +7,7 @@ from tests.conftest import serve_seeded_api
 from tests.live_helpers import phase_env
 
 
-@pytest.fixture(autouse=True, scope="session")
+@pytest.fixture(autouse=True, scope="package")
 def _phase5_env():
     """Route traces to AI-Readiness-POC-01-P5 and tag logs with phase 5, whatever .env says."""
     yield from phase_env(LANGSMITH_PROJECT, 5)
@@ -46,7 +46,7 @@ def _add_scenarios(api: dict) -> dict:
     return {"weak_application_id": weak_app["id"], "complete_home_application_id": home["id"]}
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def running_api(tmp_path_factory):
     """Seeded API for Phase 5: application 1 (personal, 3 docs), 2 (home, none), plus the two scenarios."""
     for api in serve_seeded_api(tmp_path_factory):

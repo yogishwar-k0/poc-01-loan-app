@@ -24,6 +24,7 @@ def _with_retry(call):
     The free tier limits embedding requests per minute, so back-to-back ingests can hit 429.
     Google's suggested `retryDelay` is honoured when present.
     """
+    from app.config import get_poc_id
     from app.utils.logging_config import get_logger
 
     attempts = max(1, int(os.getenv("GEMINI_MAX_RETRIES", "5")))  # 0 means "no retries", never "no call"
@@ -37,7 +38,7 @@ def _with_retry(call):
             delay = min(float(match.group(1)) + 1 if match else 2 ** attempt * 2, 65.0)
             get_logger("rag.embeddings").warning(
                 "gemini_retry", operation="gemini_retry", status="retrying", attempt=attempt, delay_s=delay,
-                error=str(exc)[:200], poc_id="POC-01", phase=2,
+                error=str(exc)[:200], poc_id=get_poc_id(), phase=2,
             )
             time.sleep(delay)
 

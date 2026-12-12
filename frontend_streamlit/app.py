@@ -12,18 +12,21 @@ from pathlib import Path
 import pandas as pd
 import requests
 import streamlit as st
-from dotenv import load_dotenv
 
-# `streamlit run` puts only this script's folder on sys.path; the shared ui_kit lives at the repo root.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# `streamlit run` puts only this script's folder on sys.path; `ui_kit` and `backend/` live under the repo root.
+_ROOT = Path(__file__).resolve().parents[1]
+for _path in (str(_ROOT), str(_ROOT / "backend")):
+    if _path not in sys.path:  # reruns re-execute this file; do not grow sys.path
+        sys.path.insert(0, _path)
 
+from app.config import load_environment  # noqa: E402
 from ui_kit import (  # noqa: E402
     LOAN_TYPES, LOGO, LOGO_MARK, STATUS_COLORS, STATUSES, amount_in_words, apply_theme, badge, card, card_title,
-    details_list, doc_row, empty_state, fmt_inr, fmt_inr_compact, fmt_tenure, icon, label, loan_type_bars,
+    details_list, doc_row, empty_state, esc, fmt_inr, fmt_inr_compact, fmt_tenure, icon, label, loan_type_bars,
     page_header, progress_steps, render, status_distribution, tag, timeline, user_block,
 )
 
-load_dotenv()
+load_environment()
 
 DOC_TYPES = ["id_proof", "income_proof", "bank_statement", "property_docs", "employment_letter"]
 EMPLOYMENT = ["salaried", "self_employed", "unemployed"]
@@ -51,7 +54,7 @@ PAGES: dict = {}
 
 
 def api_base() -> str:
-    return os.getenv("API_BASE_URL", "http://localhost:8000/api/v1").rstrip("/")
+    return (os.getenv("API_BASE_URL") or "http://127.0.0.1:8000/api/v1").rstrip("/")
 
 
 def api(method: str, path: str, **kwargs) -> tuple[int, dict | list | None]:
@@ -379,7 +382,7 @@ def new_application_view() -> None:
             f"{fmt_inr(amount) if amount else '₹0'}</div>"
             f'<div class="lams-muted">{label(loan_type)} loan{" · " + fmt_tenure(tenure) if tenure else ""}</div>'
             f'<dl class="lams-dl" style="grid-template-columns:auto 1fr;margin:20px 0">'
-            f"<dt>Applicant</dt><dd style='text-align:right'>{who}</dd>"
+            f"<dt>Applicant</dt><dd style='text-align:right'>{esc(who)}</dd>"
             f"<dt>Initial status</dt><dd style='text-align:right'>{badge('submitted')}</dd></dl>"
             f'<div class="lams-label">Documents to collect</div>'
             f'<ul style="padding-left:18px;margin:8px 0 0;color:var(--text-2)">{docs}</ul>'
@@ -558,4 +561,14 @@ def main() -> None:
     nav.run()
 
 
-main()
+def _running_in_streamlit() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        return get_script_run_ctx(suppress_warning=True) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+if _running_in_streamlit():  # importing this module (tests, tooling) must not render the page
+    main()

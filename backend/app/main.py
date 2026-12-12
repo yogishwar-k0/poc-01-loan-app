@@ -37,7 +37,7 @@ _STATUS_BY_ERROR: dict[type[ServiceError], int] = {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    get_logger("app.main").info("startup", operation="startup")
+    get_logger("app.main").info("database_initialized", operation="startup")
     yield
 
 

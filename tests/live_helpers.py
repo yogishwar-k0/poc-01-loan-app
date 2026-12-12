@@ -28,9 +28,10 @@ requires_langsmith = pytest.mark.skipif(
 
 
 def phase_env(project: str, phase: int):
-    """Generator for a session fixture that routes traces to `project` and logs to `phase`, then restores."""
+    """Generator for a package fixture that routes traces to `project` and logs to `phase`, then restores."""
     previous = {k: os.environ.get(k) for k in ("LANGCHAIN_PROJECT", "LANGCHAIN_TRACING_V2", "PHASE")}
-    os.environ.update({"LANGCHAIN_PROJECT": project, "LANGCHAIN_TRACING_V2": "true", "PHASE": str(phase)})
+    tracing = "true" if _real(os.getenv("LANGCHAIN_API_KEY")) else "false"
+    os.environ.update({"LANGCHAIN_PROJECT": project, "LANGCHAIN_TRACING_V2": tracing, "PHASE": str(phase)})
     yield
     for key, value in previous.items():
         if value is None:

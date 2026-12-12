@@ -8,17 +8,24 @@ from dotenv import load_dotenv
 # backend/app/config.py -> parents: app, backend, <repo root>
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEV_SECRET_KEY = "dev-insecure-secret-key-change-me"
+_PLACEHOLDER_PREFIXES = ("your-", "replace-")
 _warned_default_secret = False
 
 
-def load_environment() -> None:
-    """Load `.env.local` (private, gitignored) then `.env` (shared, committed).
+def has_real_value(value: str | None) -> bool:
+    cleaned = (value or "").strip()
+    return bool(cleaned) and not cleaned.startswith(_PLACEHOLDER_PREFIXES)
 
-    Real environment variables win over both, and `.env.local` wins over `.env` (python-dotenv never overrides a
-    value that is already set, so the first file loaded takes precedence). Safe to call repeatedly.
+
+def load_environment() -> None:
+    """Load `.env` from the repository root (real environment variables take precedence).
+
+    If `LANGCHAIN_API_KEY` is blank or a placeholder, `LANGCHAIN_TRACING_V2` is turned off so offline
+    runs do not emit missing-key warnings or stall retrying LangSmith background uploads.
     """
-    load_dotenv(REPO_ROOT / ".env.local")
     load_dotenv(REPO_ROOT / ".env")
+    if not has_real_value(os.getenv("LANGCHAIN_API_KEY")) and os.getenv("LANGCHAIN_TRACING_V2", "").lower() == "true":
+        os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 
 load_environment()
@@ -43,13 +50,13 @@ def get_database_url() -> str:
 
 def get_secret_key() -> str:
     global _warned_default_secret
-    # `or`, not a getenv default: an empty `SECRET_KEY=` (the .env.local template) must not become an empty key
+    # `or`, not a getenv default: an empty `SECRET_KEY=` (from `.env.example`) must not become an empty key
     key = os.getenv("SECRET_KEY") or _DEV_SECRET_KEY
     if key == _DEV_SECRET_KEY and not _warned_default_secret:
         _warned_default_secret = True
         logging.getLogger("app.config").warning(
             "SECRET_KEY is not set: using the public dev-only default, so anyone can forge login tokens. "
-            "Set SECRET_KEY in .env.local (python -c \"import secrets; print(secrets.token_hex(32))\")."
+            "Set SECRET_KEY in .env (python -c \"import secrets; print(secrets.token_hex(32))\")."
         )
     return key
 
