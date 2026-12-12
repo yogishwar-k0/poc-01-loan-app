@@ -28,4 +28,5 @@ requests>=2.32
 # Phase 4 — FastMCP server + chat
 fastmcp>=2.0
 
-# Phase 5 dependencies are added when that phase is implemented.
+# Phase 5 — LangGraph multi-agent underwriting
+langgraph>=1.0

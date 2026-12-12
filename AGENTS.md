@@ -624,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Phase 4 COMPLETE: 81/86 for Phases 1-4. The only failures are 5 LangSmith trace checks (P2 OBS-01/04, P3 E2E-06, P4 OBS-01/02), blocked by a key that returns 403. Awaiting approval to start Phase 5*
+- **Current Status:** *ALL 5 PHASES IMPLEMENTED. 108/114 tests pass (Phases 1-5, including regressions). The only 6 failures are LangSmith trace checks (P2 OBS-01/04, P3 E2E-06, P4 OBS-01/02, P5 E2E-04), blocked by a LangSmith key that returns 403. Remaining step: replace that key and re-run*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -723,9 +723,34 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
       - Live probe: "Show application 2" then "Approve it" resolved the pronoun and approved application 2. Rejecting a `submitted` application was refused by the API and explained. Empty input was handled.
       - Chat UI via `AppTest`: offline, signed-out, sign-in, sample, a write action, and New conversation clearing the history. No exceptions.
       - **P4 OBS-01/02 have never run against LangSmith.** The code that sets `session_id` run metadata (`_tag_run` plus the executor `config`) is unverified until a working key is available.
-- **Next Step:**
-  1. Phase 5 (§8, §9.5): LangGraph multi-agent underwriting. The gate is `pytest tests/phase1 ... tests/phase5 --junitxml=results/phase5-results.xml`.
-  2. With a working LangSmith key (Personal Access Token, plus `LANGSMITH_WORKSPACE_ID` if org-scoped): re-run P2 OBS-01/04, P3 E2E-06 and P4 OBS-01/02. Also confirm that P4 runs show `session_id`.
+  - **Phase 5 (2026-12-12, Claude Sonnet 5.5, personal laptop, Python 3.14.6):**
+    - `requirements.txt` adds `langgraph>=1.0` (installed 1.3.2).
+    - `multi_agent/`:
+      - `state.py`: the 3 TypedDicts (11 `LoanProcessingState` fields) and `initial_state()`.
+      - `common.py`: `activation()` (the `agent.<name>.activate` span with `agent.name` and `agent.duration_ms`, plus logs), `update()` (non-mutating `{**state, ...}` with message and `current_agent`), and `write_text()` (a Gemini call that returns None on failure, so callers fall back to template prose).
+      - `agents/`: four `@traceable` nodes.
+        - `data_collector` reads application, applicant and documents through the API. A 404 or an outage goes into `errors`.
+        - `risk_assessor` uses the exact §8.2 formulas. Gemini only writes `risk_summary`; the numbers never depend on it.
+        - `compliance_checker` uses `REQUIRED_DOCS` / `LOAN_LIMITS`. Its KYC note distinguishes "id_proof uploaded but not yet verified" from "no id_proof".
+        - `decision_maker`: `decide()` is the rule table (unfixable compliance or score < 40 -> REJECT; compliance failed -> REQUEST_MORE_INFO; compliant with score >= 60 and EMI affordable -> APPROVE; otherwise REQUEST_MORE_INFO). Gemini only explains the decision it is given, so APPROVE with failed compliance is impossible by construction.
+      - `graph.py`: `should_continue_after_data_collection` (emits the `supervisor.route` span and the `supervisor_routing` log with from_agent, to_agent and reason), `build_loan_evaluation_graph()`, and `@traceable evaluate_loan_application` (project P5, `graph.execute` span with `graph.final_decision` and `graph.agents_executed`).
+      - `main.py`: `python -m multi_agent.main <id> [--json]` (exit 1 on error) and `streamlit run multi_agent/main.py` on `ui_kit` (an application picker, a decision card, risk and compliance cards with a document checklist, and an agent-trace expander). It only recommends and never changes a status.
+    - **Rules to be aware of (from the spec, now visible in behaviour):**
+      - **KYC is informational.** `compliance_passed` excludes KYC, as §8.2 defines it, so an application whose ID proof is uploaded but unverified can be APPROVED. Revisit if KYC should block approval.
+      - **`age_eligible` is always True.** Applicants have no date of birth, and §8.2 says age fails only if it is explicitly out of bounds.
+      - **Limits.** The API caps requests at ₹1 crore, so `LOAN_LIMITS["home"]` (₹5 crore) can never be exceeded through the API; the personal (₹25 lakh) and auto (₹50 lakh) limits can.
+    - **Tests:** `tests/phase5/` has 25 contract cases plus 3 extras in `test_runner.py` (CLI success, CLI error exit code, Streamlit page via `AppTest`).
+      - `conftest.py` overrides `running_api` with its own seeded API plus a weak applicant (CIBIL 550, unemployed, 1 document) and a complete home loan (5 documents).
+      - The `no_llm` fixture swaps in template prose for the routing and runner tests, so they check the topology and not the model. AGENT-03/04/07/08 and E2E-01..03/05..07 use real Gemini.
+    - **Found while checking real output (the tests had passed):** the compliance note "KYC not verified: no verified id_proof on file" made the model write "no ID proof on file" for an application that had one. The note now says what is actually true.
+    - **Windows console:** the CLI reconfigures stdout to UTF-8, because redirected output uses cp1252 and `print("₹")` would raise.
+    - **Verification:** `pytest tests/phase1 ... tests/phase5 --junitxml=results/phase5-results.xml` gives **108 passed, 6 failed (114 tests, about 5.7 min)**.
+      - Phase 5 alone: 24 of 25 contract cases pass (E2E-04 needs LangSmith), plus the 3 extras.
+      - A live probe covered 5 profiles (a strong personal loan, a home loan with no documents, the weak applicant, a fully documented home loan and a missing application) and the decisions matched the rules. The CLI was run as a real subprocess (exit 0 and 1), and `streamlit run multi_agent/main.py` booted healthy.
+      - **P5 E2E-04 has never run against LangSmith.** The run and per-agent trace names (`evaluate_loan_application`, `data_collector`, `risk_assessor`, `compliance_checker`, `decision_maker`) are unverified until a working key is available.
+- **Next Step (the only remaining work):**
+  1. Put a working LangSmith key in `.env` (a Personal Access Token from Settings > API Keys, plus `LANGSMITH_WORKSPACE_ID` if it is org-scoped), then re-run the full gate: `pytest tests/phase1 tests/phase2 tests/phase3 tests/phase4 tests/phase5 -v --junitxml=results/phase5-results.xml`. The target is 114/114. If a trace test fails after that, check the run names and the `session_id` metadata first.
+  2. Optional follow-ups: decide whether unverified KYC should block approval (see the Phase 5 rules above), and add a date of birth to applicants if a real age check is wanted.
 
 ---
 

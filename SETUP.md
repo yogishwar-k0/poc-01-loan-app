@@ -120,7 +120,12 @@ a few minutes instead of failing with 429s. Raise it if your plan allows more.
 
 ### Phase 5 — LangGraph Multi-Agent Underwriting Pipeline
 ```powershell
-# Ensure Phase 1 API is running on port 8000
-python -m multi_agent.main
-pytest tests\phase5\ -v --junitxml=results\phase5-results.xml
+# Needs the Phase 1 API (API_BASE_URL) and a token (API_JWT_TOKEN, or sign in on the page)
+python -m multi_agent.main 5            # recommendation for application 5 (exit code 1 if it cannot be loaded)
+python -m multi_agent.main 5 --json     # the full final state
+streamlit run multi_agent\main.py       # the same pipeline as a page
+
+# Tests are self-contained: Phase 5 starts its own seeded API (plus a weak-applicant and a complete home-loan case)
+pytest tests\phase1 tests\phase2 tests\phase3 tests\phase4 tests\phase5 -v --junitxml=results\phase5-results.xml
 ```
+The pipeline only recommends (approve, reject or request more information); it never changes an application's status.
