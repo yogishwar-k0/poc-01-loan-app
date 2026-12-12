@@ -1,11 +1,11 @@
 """Phase 2 settings. Every value is read from the environment at call time."""
 import os
+import threading
 
-from dotenv import load_dotenv
+from rag import ROOT  # noqa: F401  (also puts the Phase 1 backend on sys.path)
+from app.config import load_environment, resolve_repo_path
 
-from rag import ROOT
-
-load_dotenv(ROOT / ".env")
+load_environment()  # .env.local (private) then .env (shared); real environment variables win
 # Chroma reads this when it builds a client; keep usage pings off corporate networks.
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 
@@ -29,7 +29,7 @@ def google_api_key() -> str | None:
 
 
 def chroma_dir() -> str:
-    return os.getenv("CHROMA_PERSIST_DIR", "./chroma_db")
+    return resolve_repo_path(os.getenv("CHROMA_PERSIST_DIR") or "./chroma_db")
 
 
 def top_k() -> int:
@@ -45,6 +45,7 @@ def chunk_overlap() -> int:
 
 
 _limiters: dict = {}
+_limiters_lock = threading.Lock()
 
 
 def chat_rate_limiter():
@@ -59,11 +60,12 @@ def chat_rate_limiter():
     per_minute = float(os.getenv("GEMINI_REQUESTS_PER_MINUTE", "12"))
     if per_minute <= 0:
         return None
-    if per_minute not in _limiters:
-        _limiters[per_minute] = InMemoryRateLimiter(
-            requests_per_second=per_minute / 60, check_every_n_seconds=0.1, max_bucket_size=3,
-        )
-    return _limiters[per_minute]
+    with _limiters_lock:  # two threads racing on first use must share one limiter, or the rate doubles
+        if per_minute not in _limiters:
+            _limiters[per_minute] = InMemoryRateLimiter(
+                requests_per_second=per_minute / 60, check_every_n_seconds=0.1, max_bucket_size=3,
+            )
+        return _limiters[per_minute]
 
 
 def short_model_name(name: str) -> str:

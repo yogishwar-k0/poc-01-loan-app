@@ -1,18 +1,17 @@
 """Phase 3 settings. Every value is read from the environment at call time."""
 import os
 
-from dotenv import load_dotenv
+from agent import ROOT  # noqa: F401  (also puts the Phase 1 backend on sys.path)
+from app.config import load_environment
 
-from agent import ROOT
-
-load_dotenv(ROOT / ".env")
+load_environment()  # .env.local (private) then .env (shared); real environment variables win
 
 LANGSMITH_PROJECT = "AI-Readiness-POC-01-P3"
 SUMMARY_THRESHOLD = 2000
 
 
 def api_base() -> str:
-    return os.getenv("API_BASE_URL", "http://localhost:8000/api/v1").rstrip("/")
+    return (os.getenv("API_BASE_URL") or "http://127.0.0.1:8000/api/v1").rstrip("/")
 
 
 def api_token() -> str:

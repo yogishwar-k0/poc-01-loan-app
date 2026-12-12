@@ -1,0 +1,5 @@
+# Normalise line endings so a checkout is identical on every laptop (Windows autocrlf or not).
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+*.ico binary

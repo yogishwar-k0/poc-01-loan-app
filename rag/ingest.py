@@ -82,6 +82,27 @@ def ingest_manual(manual_path: str = DEFAULT_MANUAL) -> int:
     return len(chunks)
 
 
+def indexed_chunk_count() -> int:
+    """Chunks currently stored for the manual (0 if the store does not exist yet). Needs no API key."""
+    import chromadb
+
+    from rag.config import chroma_dir
+
+    try:
+        return chromadb.PersistentClient(chroma_dir()).get_collection(COLLECTION_NAME).count()
+    except Exception:  # noqa: BLE001  (no collection yet)
+        return 0
+
+
+def ensure_ingested() -> int:
+    """Build the vector store if it is empty (a fresh checkout has no chroma_db). Returns the chunk count."""
+    count = indexed_chunk_count()
+    if count == 0:
+        get_logger("rag.ingest").info("auto_ingest", operation="auto_ingest", poc_id="POC-01", phase=2)
+        count = ingest_manual()
+    return count
+
+
 if __name__ == "__main__":
     count = ingest_manual()
     print(f"Ingestion complete: {count} chunks stored in ChromaDB collection '{COLLECTION_NAME}'.")

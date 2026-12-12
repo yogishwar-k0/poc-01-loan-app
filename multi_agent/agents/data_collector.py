@@ -15,7 +15,7 @@ def data_collector(state: LoanProcessingState) -> LoanProcessingState:
     """
     with activation("data_collector"):
         app_id = str(state["application_id"]).strip()
-        application = _call_api("GET", f"/applications/{app_id}", not_found=f"Application {app_id} not found")
+        application = _call_api("GET", f"/applications/{app_id}", not_found=f"Application {app_id} not found", phase=5)
         if "error" in application:
             error = application["error"]
             return update(state, "data_collector", f"Could not load application {app_id}: {error}",
@@ -24,7 +24,7 @@ def data_collector(state: LoanProcessingState) -> LoanProcessingState:
         applicant = application.get("applicant")
         if not applicant:
             fetched = _call_api("GET", f"/applicants/{application['applicant_id']}",
-                                not_found=f"Applicant {application['applicant_id']} not found")
+                                not_found=f"Applicant {application['applicant_id']} not found", phase=5)
             if "error" in fetched:
                 return update(state, "data_collector", f"Could not load the applicant: {fetched['error']}",
                               application_data=application, errors=[*state.get("errors", []), fetched["error"]])

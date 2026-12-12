@@ -8,14 +8,14 @@ from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 from rag.config import COLLECTION_NAME, chroma_dir, embedding_model, google_api_key
 
-_TRANSIENT = ("RESOURCE_EXHAUSTED", "UNAVAILABLE", "429", "503")
+_TRANSIENT = re.compile(r"RESOURCE_EXHAUSTED|UNAVAILABLE|\b429\b|\b503\b")
 _RETRY_DELAY = re.compile(r"retryDelay'?\"?:\s*'?\"?(\d+(?:\.\d+)?)s")
 
 
 def _is_retryable(exc: Exception) -> bool:
     message = str(exc)
     # A per-day quota will not recover within a retry window; only per-minute limits and overloads do.
-    return any(marker in message for marker in _TRANSIENT) and "PerDay" not in message
+    return bool(_TRANSIENT.search(message)) and "PerDay" not in message
 
 
 def _with_retry(call):
@@ -26,7 +26,7 @@ def _with_retry(call):
     """
     from app.utils.logging_config import get_logger
 
-    attempts = int(os.getenv("GEMINI_MAX_RETRIES", "5"))
+    attempts = max(1, int(os.getenv("GEMINI_MAX_RETRIES", "5")))  # 0 means "no retries", never "no call"
     for attempt in range(1, attempts + 1):
         try:
             return call()

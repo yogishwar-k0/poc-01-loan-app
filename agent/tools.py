@@ -22,6 +22,10 @@ from langchain_core.tools import tool
 STATUSES = ("submitted", "under_review", "approved", "rejected", "disbursed")
 LOAN_TYPES = ("personal", "home", "auto")
 # One pass with word boundaries, so "pending review" cannot be re-matched by the shorter "review".
+_SUBMITTED_ALIASES = re.compile(r"\b(?:newly submitted|new|awaiting review)\b")
+# words that carry no filter meaning ("status=all", "all applications", "loan_type: ")
+_NOISE_WORDS = {"all", "any", "none", "everything", "empty", "blank", "applications", "application", "status",
+                "loan", "type", "loan_type", "filter", "filters", "show", "list", "the", "please"}
 _UNDER_REVIEW_ALIASES = re.compile(r"\b(?:pending review|under review|in review|review)\b")
 
 
@@ -37,11 +41,12 @@ def _get_headers() -> dict:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-def _call_api(method: str, path: str, params: dict | None = None, not_found: str = "Resource not found") -> dict:
+def _call_api(method: str, path: str, params: dict | None = None, not_found: str = "Resource not found",
+              phase: int = 3) -> dict:
     """Call the Phase 1 API and return parsed JSON, or `{"error": ...}`. Never raises."""
     base = _get_api_base()
     url = f"{base}{path}"
-    log = get_logger("agent.api").bind(poc_id="POC-01", phase=3)
+    log = get_logger("agent.api").bind(poc_id="POC-01", phase=phase)
     with get_tracer("agent.api").start_as_current_span("api.call") as span:
         span.set_attribute("api.endpoint", path)
         span.set_attribute("api.method", method)
@@ -102,25 +107,46 @@ def _parse_id(value) -> int | None:
         return None
     if isinstance(value, int):
         return value
-    match = re.search(r"\d+", str(value or ""))
-    return int(match.group()) if match else None
+    if isinstance(value, dict):
+        ids = [v for k, v in value.items() if str(k).endswith("id")]
+        return _parse_id(ids[0]) if ids else None
+    text = str(value or "").strip()
+    if text.startswith("{"):
+        try:
+            return _parse_id(json.loads(text))
+        except (ValueError, RecursionError):
+            pass
+    numbers = re.findall(r"\d+(?:\.\d+)?", text)
+    # Exactly one whole number: "applicant 3 of application 7" and "1.9" are ambiguous, not "3" and "1".
+    return int(numbers[0]) if len(numbers) == 1 and "." not in numbers[0] else None
 
 
-def _parse_filters(status, loan_type) -> tuple[str, str]:
-    """Normalise filters that a text ReAct agent may pass as one string (JSON, 'key=value' or free text)."""
+def _parse_filters(status, loan_type) -> tuple[str, str, str | None]:
+    """Normalise filters that a text ReAct agent may pass as one string (JSON, 'key=value' or free text).
+
+    Returns `(status, loan_type, error)`. A filter that cannot be understood is reported, never silently
+    dropped: ignoring "pending" would make the tool return everything and the agent report a wrong count.
+    """
     status, loan_type = str(status or "").strip(), str(loan_type or "").strip()
     if status.startswith("{"):
         try:
             data = json.loads(status)
             status, loan_type = str(data.get("status") or ""), str(data.get("loan_type") or loan_type)
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             pass
     text = f"{status} {loan_type}".lower().replace("-", " ")
     text = _UNDER_REVIEW_ALIASES.sub("under_review", text)
-    words = set(re.split(r"[^a-z_]+", text))
-    found_status = next((s for s in STATUSES if s in words), "")
-    found_type = next((t for t in LOAN_TYPES if t in words), "")
-    return found_status, found_type
+    text = _SUBMITTED_ALIASES.sub("submitted", text)
+    words = {w for w in re.split(r"[^a-z_]+", text) if w}
+    found_statuses = [s for s in STATUSES if s in words]
+    found_types = [t for t in LOAN_TYPES if t in words]
+    valid = f"statuses: {', '.join(STATUSES)}; loan types: {', '.join(LOAN_TYPES)}"
+    if words & {"not", "except", "exclude", "excluding", "without"} or len(found_statuses) > 1 or len(found_types) > 1:
+        return "", "", f"filters cannot be negated or combine several values; use one status and/or one loan type ({valid})"
+    leftover = words - _NOISE_WORDS - set(found_statuses) - set(found_types)
+    if leftover and not (found_statuses or found_types):
+        return "", "", f"unknown filter '{' '.join(sorted(leftover))}' (valid {valid})"
+    return (found_statuses[0] if found_statuses else ""), (found_types[0] if found_types else ""), None
 
 
 def _inr(amount) -> str:
@@ -202,7 +228,9 @@ def list_applications(status: str = "", loan_type: str = "") -> str:
     rejected, disbursed) or loan type (personal, home, auto). Leave a filter empty to include everything."""
 
     def run() -> str:
-        status_f, type_f = _parse_filters(status, loan_type)
+        status_f, type_f, filter_error = _parse_filters(status, loan_type)
+        if filter_error:
+            return f"Error: {filter_error}"
         params = {"limit": 100, **({"status": status_f} if status_f else {}), **({"loan_type": type_f} if type_f else {})}
         data = _call_api("GET", "/applications", params=params)
         if "error" in data:
@@ -218,7 +246,9 @@ def list_applications(status: str = "", loan_type: str = "") -> str:
             for a in items
         ]
         more = f"\n(showing first {len(items)} of {total})" if total > len(items) else ""
-        return _summarize_if_long("\n".join([header, *rows]) + more)
+        # Only the rows are summarised when the listing is long; the header keeps the exact count.
+        body = _summarize_if_long("\n".join(rows), threshold=SUMMARY_THRESHOLD - len(header) - len(more))
+        return f"{header}\n{body}{more}"
 
     return _traced("list_applications", {"status": status, "loan_type": loan_type}, run)
 
@@ -247,7 +277,7 @@ def get_dashboard_summary(query: str = "") -> str:
 
 
 @lru_cache(maxsize=4)
-def _policy_chain(persist_dir: str, model: str, embedder: str):
+def _policy_chain(persist_dir: str, model: str, embedder: str, top_k: int, key_fingerprint: int):
     # Arguments only key the cache, so a settings change builds a fresh chain.
     from rag.rag_chain import build_rag_chain
 
@@ -266,10 +296,11 @@ def search_loan_policy(query: str) -> str:
         if not question:
             return "Error: provide a policy question, for example 'What documents are required for a home loan?'"
         try:
-            from rag.config import chat_model, chroma_dir, embedding_model
+            from rag.config import chat_model, chroma_dir, embedding_model, google_api_key, top_k
             from rag.rag_chain import answer_question
 
-            chain, retriever = _policy_chain(chroma_dir(), chat_model(), embedding_model())
+            chain, retriever = _policy_chain(chroma_dir(), chat_model(), embedding_model(), top_k(),
+                                             hash(google_api_key()))
             result = answer_question(question, chain, retriever)
         except Exception as exc:  # noqa: BLE001
             return f"Error: the policy search is unavailable ({type(exc).__name__}: {str(exc)[:150]})."

@@ -4,12 +4,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.application import ApplicationStatus, LoanType
 from app.schemas.applicant import ApplicantResponse
-from app.schemas.common import UTCDateTime
+from app.schemas.common import MAX_ID, UTCDateTime
 from app.schemas.document import DocumentResponse
 
 
 class CreateApplicationSchema(BaseModel):
-    applicant_id: int
+    applicant_id: int = Field(..., le=MAX_ID)
     loan_type: LoanType
     amount_requested: float = Field(..., ge=10000, le=10000000)
     tenure_months: int = Field(..., ge=6, le=360)

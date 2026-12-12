@@ -1,4 +1,6 @@
 """User registration, login and password hashing (bcrypt directly — no passlib)."""
+from functools import lru_cache
+
 import bcrypt
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,10 +22,17 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed_password: str) -> bool:
+    if len(password.encode("utf-8")) > 72:
+        return False  # registration rejects these, so a longer attempt must not match a truncated hash
     try:
         return bcrypt.checkpw(_password_bytes(password), hashed_password.encode("utf-8"))
     except ValueError:
         return False
+
+
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    return hash_password("not-a-real-password")
 
 
 def get_user_by_email(db: Session, email: str) -> User | None:
@@ -54,6 +63,8 @@ def register_user(db: Session, data: UserRegisterSchema) -> User:
 
 def authenticate_user(db: Session, data: UserLoginSchema) -> User:
     user = get_user_by_email(db, data.email)
-    if user is None or not verify_password(data.password, user.hashed_password):
+    # Always run one bcrypt check, so an unknown email takes as long as a wrong password (no account enumeration).
+    password_ok = verify_password(data.password, user.hashed_password if user else _dummy_hash())
+    if user is None or not password_ok:
         raise AuthenticationError("Invalid email or password")
     return user

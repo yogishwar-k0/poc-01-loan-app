@@ -49,6 +49,7 @@ def get_current_user(
     with get_tracer("app.auth").start_as_current_span("auth.validate") as span:
         if credentials is None or not credentials.credentials:
             span.set_attribute("auth.token_valid", False)
+            logger.warning("auth_failed", operation="auth_validate", status="error", error="missing credentials")
             raise _unauthorized()
         try:
             payload = decode_access_token(credentials.credentials)
@@ -61,6 +62,7 @@ def get_current_user(
         user = db.get(User, user_id)
         if user is None:
             span.set_attribute("auth.token_valid", False)
+            logger.warning("auth_failed", operation="auth_validate", status="error", error="unknown user")
             raise _unauthorized()
 
         span.set_attribute("auth.token_valid", True)

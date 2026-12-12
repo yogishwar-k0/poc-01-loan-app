@@ -25,6 +25,22 @@ def _message_text(message) -> str:
     return (text if isinstance(text, str) else str(message.content)).strip()
 
 
+def _first_lines(text: str) -> str:
+    """Fallback when the model is unavailable: the first whole lines that fit in half the text, plus a note.
+
+    Whole lines (never a row cut in half), and the note says how much was dropped.
+    """
+    lines, kept, size = text.splitlines(), [], 0
+    for line in lines:
+        if size + len(line) + 1 > len(text) // 2:
+            break
+        kept.append(line)
+        size += len(line) + 1
+    note = f"… (summary unavailable; showing the first {len(kept)} of {len(lines)} lines)"
+    summary = "\n".join([*kept, note])
+    return summary if len(summary) < len(text) else text[: max(1, len(text) // 2)]
+
+
 def summarize_text(text: str) -> str:
     """Return a concise summary of `text` that is shorter than the input.
 
@@ -43,7 +59,7 @@ def summarize_text(text: str) -> str:
             log.warning("summarize_failed", operation="summarize_text", status="error", error=str(exc)[:200])
             summary = ""
         if not summary or len(summary) >= len(text):
-            summary = text[: max(1, len(text) // 2)].rstrip() + "\n… (truncated)"
+            summary = _first_lines(text)
         span.set_attribute("summarize.output_length", len(summary))
         span.set_attribute("summarize.compression_ratio", round(len(summary) / max(1, len(text)), 4))
     log.info("context_summarized", operation="summarize_text", input_length=len(text), output_length=len(summary))

@@ -24,11 +24,13 @@ def check_compliance(application: dict, documents: list[dict]) -> ComplianceChec
     kyc_verified = any(_doc_type(d) == "id_proof" and d.get("verified") for d in documents)
     amount = float(application.get("amount_requested") or 0)
     limit = LOAN_LIMITS.get(loan_type)
-    within_limit = limit is None or amount <= limit
+    known_type = loan_type in REQUIRED_DOCS
+    # An unknown loan type has no document list or limit to check against, so it must fail, not pass by default.
+    within_limit = known_type and limit is not None and amount <= limit
     # Applicants carry no date of birth, so age can never be "explicitly out of bounds" here.
     age_eligible = True
     documents_complete = not missing
-    passed = documents_complete and within_limit and age_eligible
+    passed = known_type and documents_complete and within_limit and age_eligible
 
     notes = []
     if missing:
@@ -37,7 +39,9 @@ def check_compliance(application: dict, documents: list[dict]) -> ComplianceChec
         has_id_proof = any(_doc_type(d) == "id_proof" for d in documents)
         notes.append("KYC pending: the id_proof is uploaded but not yet verified." if has_id_proof
                      else "KYC not verified: no id_proof has been uploaded.")
-    if not within_limit:
+    if not known_type:
+        notes.append(f"Unknown loan type '{loan_type}': it cannot be checked against any document list or limit.")
+    elif not within_limit:
         notes.append(f"Requested ₹{amount:,.0f} exceeds the {loan_type} loan limit of ₹{limit:,.0f}.")
     if passed and not notes:
         notes.append("All required documents are on file and the amount is within the limit.")

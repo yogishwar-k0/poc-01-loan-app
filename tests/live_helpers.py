@@ -13,11 +13,10 @@ def _real(value: str | None) -> bool:
 
 
 def _load_env() -> None:
-    from dotenv import load_dotenv
+    import agent  # noqa: F401  (puts the Phase 1 backend on sys.path)
+    from app.config import load_environment
 
-    from agent import ROOT
-
-    load_dotenv(ROOT / ".env")
+    load_environment()
 
 
 _load_env()

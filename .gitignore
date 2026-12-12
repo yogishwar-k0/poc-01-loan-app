@@ -1,11 +1,10 @@
-# Raw Training Specifications & Test Results (Never Stage)
+# Raw training specifications and test results (never stage)
 specs/
 results/
 
-# Environment & Secrets
-.env
-.env.*
-!.env.example
+# Environment: `.env` (shared settings, no secrets) IS committed; private values live in `.env.local`
+.env.local
+.env.*.local
 
 # Python Virtual Environments & Bytecode
 venv/

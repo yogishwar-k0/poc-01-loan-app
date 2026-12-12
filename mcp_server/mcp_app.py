@@ -27,6 +27,10 @@ mcp = FastMCP("Loan Application Management MCP Server")
 # The chat layer sets this so every `mcp.tool_invoke` span can be tied to its conversation.
 current_session_id: ContextVar[str] = ContextVar("mcp_session_id", default="")
 
+# Set by the chat while a turn runs: {"message": the user's current message, "evidence": recent USER text}.
+# The write guard in mcp_client checks tool calls against it; None (direct calls, other MCP clients) = no guard.
+write_context: ContextVar[dict | None] = ContextVar("mcp_write_context", default=None)
+
 
 def _error_text(response: requests.Response) -> str:
     """Turn a FastAPI error body (string detail or a 422 list) into one readable sentence."""

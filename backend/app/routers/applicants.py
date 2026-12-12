@@ -1,9 +1,10 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.schemas.common import MAX_ID
 from app.models.user import User
 from app.schemas.applicant import ApplicantListResponse, ApplicantResponse, CreateApplicantSchema
 from app.services import applicant_service
@@ -28,7 +29,7 @@ def create_applicant(
 @router.get("", response_model=ApplicantListResponse)
 def list_applicants(
     search: Optional[str] = Query(default=None, max_length=100),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=1_000_000),
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -41,7 +42,7 @@ def list_applicants(
 
 @router.get("/{applicant_id}", response_model=ApplicantResponse)
 def get_applicant(
-    applicant_id: int,
+    applicant_id: Annotated[int, Path(le=MAX_ID)],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

@@ -19,7 +19,58 @@ from mcp_server import mcp_app
 
 MAX_OBSERVATION_CHARS = 6000
 
-_KEY_VALUE = re.compile(r"""(\w+)\s*[=:]\s*("[^"]*"|'[^']*'|[^,]+?)\s*(?:,|$)""")
+WRITE_TOOLS = {"submit_loan_application", "update_application_status", "upload_document_metadata"}
+# What the user's own message must say before a write tool may run (defence against prompt injection).
+_TOOL_INTENT = {
+    "submit_loan_application": r"\b(submit|create|new|apply|file|raise|open|register)\b",
+    "upload_document_metadata": r"\b(upload|add|attach|record|register|document|file)\b",
+}
+_STATUS_INTENT = {
+    "under_review": r"\b(review|reviewing|start|begin|pick up)\b",
+    "approved": r"\b(approve|approved|approval|accept)\b",
+    "rejected": r"\b(reject|rejected|decline|deny|refuse)\b",
+    "disbursed": r"\b(disburse|disbursed|disbursement|release|payout)\b",
+}
+
+
+def _key_value_pairs(text: str, fields: list[str]) -> dict:
+    """Parse `a=1, b=some text, with commas` where a value runs until the next *known* field name.
+
+    Splitting on every comma would cut a free-text value like `purpose=Buy flat, near school` short.
+    """
+    if not fields:
+        return {}
+    starts = list(re.finditer(rf"(?:^|(?<=[\s,]))({'|'.join(map(re.escape, fields))})\s*[=:]\s*", text))
+    pairs = {}
+    for i, match in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+        pairs[match.group(1)] = text[match.end():end].strip().rstrip(",").strip().strip("\"'")
+    return pairs
+
+
+def write_guard(tool_name: str, args: dict) -> str | None:
+    """Why a write tool call must NOT run, or None if it may.
+
+    Tool results contain text applicants typed (purposes, remarks, file names), so the model could be talked
+    into changing data by it. Inside the chat, a write therefore needs the *user's own current message* to ask
+    for that kind of change, and the target ID to appear in the user's messages (not in tool output).
+    """
+    context = mcp_app.write_context.get()
+    if context is None:
+        return None
+    message = context["message"].lower()
+    if tool_name == "update_application_status":
+        status = str(args.get("new_status", "")).lower()
+        pattern, wanted, target = _STATUS_INTENT.get(status), f"move an application to '{status}'", args.get("application_id")
+    elif tool_name == "submit_loan_application":
+        pattern, wanted, target = _TOOL_INTENT[tool_name], "submit a loan application", args.get("applicant_id")
+    else:
+        pattern, wanted, target = _TOOL_INTENT[tool_name], "record a document", args.get("application_id")
+    if pattern is None or not re.search(pattern, message):
+        return f"your current message does not ask to {wanted}"
+    if target is not None and not re.search(rf"(?<!\d){re.escape(str(target))}(?!\d)", context["evidence"]):
+        return f"ID {target} was not named by the user"
+    return None
 
 
 def coerce_input(raw: Any, schema: type[BaseModel]) -> dict:
@@ -38,12 +89,12 @@ def coerce_input(raw: Any, schema: type[BaseModel]) -> dict:
         for loader in (json.loads, ast.literal_eval):
             try:
                 data = loader(text)
-            except (ValueError, SyntaxError):
+            except Exception:  # noqa: BLE001  (TypeError, RecursionError, ... from hostile or sloppy input)
                 continue
             if isinstance(data, dict):
                 return data
-    pairs = {k: v.strip().strip("\"'") for k, v in _KEY_VALUE.findall(text)}
-    if pairs and set(pairs) <= set(fields):
+    pairs = _key_value_pairs(text.strip("{} "), fields)
+    if pairs:
         return pairs
     if not fields:
         return {}
@@ -116,6 +167,9 @@ def _validation_message(exc: ValidationError) -> str:
 
 def _wrap(fn, args_schema: type[BaseModel], example: str) -> LenientStructuredTool:
     def run(**kwargs) -> str:
+        if fn.__name__ in WRITE_TOOLS and (refusal := write_guard(fn.__name__, kwargs)):
+            return json.dumps({"error": f"Not executed: {refusal}. Ask the user to state the change explicitly and "
+                                        "name the ID (for example 'approve application 5')."})
         return _observation(fn(**kwargs))
 
     return LenientStructuredTool(
@@ -141,4 +195,4 @@ MCP_TOOLS = [
           '{"application_id": 5, "doc_type": "id_proof", "file_name": "aadhaar.pdf"}'),
 ]
 
-__all__ = ["MCP_TOOLS", "LenientStructuredTool", "coerce_input"]
+__all__ = ["MCP_TOOLS", "WRITE_TOOLS", "LenientStructuredTool", "coerce_input", "write_guard"]

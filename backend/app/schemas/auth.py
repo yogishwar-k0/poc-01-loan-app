@@ -16,6 +16,9 @@ class UserRegisterSchema(BaseModel):
     @field_validator("password")
     @classmethod
     def password_strength(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            # bcrypt ignores everything after 72 bytes, so a longer password would be silently truncated
+            raise ValueError("Password must be at most 72 bytes long")
         if not re.search(r"[A-Z]", value):
             raise ValueError("Password must contain at least one uppercase letter")
         if not re.search(r"[0-9]", value):

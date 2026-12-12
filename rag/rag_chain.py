@@ -62,6 +62,9 @@ def build_rag_chain() -> tuple[Runnable, VectorStoreRetriever]:
     `chain.invoke("question")` retrieves and answers. `answer_question` instead passes
     `{"question": ..., "docs": [...]}` so it can retrieve once and time each stage separately.
     """
+    from rag.ingest import ensure_ingested
+
+    ensure_ingested()  # an empty store would silently answer every question with "I don't have information"
     retriever = SafeRetriever(vectorstore=get_vectorstore(), search_type="similarity", search_kwargs={"k": top_k()})
     llm = ChatGoogleGenerativeAI(
         model=chat_model(), google_api_key=google_api_key(), temperature=0.1, rate_limiter=chat_rate_limiter(),

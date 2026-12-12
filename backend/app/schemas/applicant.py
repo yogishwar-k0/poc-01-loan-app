@@ -11,7 +11,7 @@ class CreateApplicantSchema(BaseModel):
     email: EmailStr
     phone: str = Field(..., min_length=7, max_length=15)
     credit_score: Optional[int] = Field(default=None, ge=300, le=900)
-    annual_income: float = Field(..., gt=0)
+    annual_income: float = Field(..., gt=0, le=1e12, allow_inf_nan=False)
     employment_status: EmploymentStatus
 
 

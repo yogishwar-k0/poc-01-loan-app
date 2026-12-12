@@ -1,10 +1,11 @@
 from datetime import date
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.schemas.common import MAX_ID
 from app.models.user import User, UserRole
 from app.schemas.application import (
     ApplicationListResponse,
@@ -41,7 +42,7 @@ def list_applications(
     loan_type: Optional[str] = Query(default=None),
     date_from: Optional[date] = Query(default=None),
     date_to: Optional[date] = Query(default=None),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=1_000_000),
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -56,7 +57,7 @@ def list_applications(
 
 @router.get("/{application_id}", response_model=ApplicationResponse)
 def get_application(
-    application_id: int,
+    application_id: Annotated[int, Path(le=MAX_ID)],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -66,7 +67,7 @@ def get_application(
 
 @router.patch("/{application_id}/status", response_model=ApplicationResponse)
 def update_application_status(
-    application_id: int,
+    application_id: Annotated[int, Path(le=MAX_ID)],
     payload: StatusUpdateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(_staff),
@@ -88,7 +89,7 @@ def update_application_status(
     "/{application_id}/documents", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED
 )
 def upload_document(
-    application_id: int,
+    application_id: Annotated[int, Path(le=MAX_ID)],
     payload: CreateDocumentSchema,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -101,7 +102,7 @@ def upload_document(
 
 @router.get("/{application_id}/documents", response_model=list[DocumentResponse])
 def list_documents(
-    application_id: int,
+    application_id: Annotated[int, Path(le=MAX_ID)],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -111,8 +112,8 @@ def list_documents(
 
 @router.patch("/{application_id}/documents/{document_id}/verify", response_model=DocumentResponse)
 def verify_document(
-    application_id: int,
-    document_id: int,
+    application_id: Annotated[int, Path(le=MAX_ID)],
+    document_id: Annotated[int, Path(le=MAX_ID)],
     db: Session = Depends(get_db),
     current_user: User = Depends(_staff),
 ):

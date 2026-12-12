@@ -11,10 +11,12 @@ from pathlib import Path
 import streamlit as st
 
 # `streamlit run` puts only this script's folder on sys.path; `agent`, `rag` and `ui_kit` live at the repo root.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_ROOT = str(Path(__file__).resolve().parents[1])
+if _ROOT not in sys.path:  # reruns re-execute this file; do not grow sys.path
+    sys.path.insert(0, _ROOT)
 
 from agent.agent import build_agent, run_agent  # noqa: E402
-from agent.config import agent_model  # noqa: E402
+from agent.config import agent_model, google_api_key  # noqa: E402
 from agent.ui_shared import render_api_status  # noqa: E402
 from ui_kit import LOGO, LOGO_MARK, apply_theme, card, empty_state, page_header  # noqa: E402
 
@@ -106,6 +108,11 @@ def main() -> None:
     page_header("Loan assistant", "Ask about live applications, applicants and portfolio totals, or about loan "
                 "policy. The assistant looks things up before answering.")
 
+    if not google_api_key():
+        st.error("GOOGLE_API_KEY is not set. Add it to .env.local (see SETUP.md), then reload this page.",
+                 icon=":material/key:")
+        return
+
     if not st.session_state.messages and "pending_question" not in st.session_state:
         with card("welcome"):
             empty_state("What would you like to know?",
@@ -123,4 +130,14 @@ def main() -> None:
         ask(question or pending)
 
 
-main()
+def _running_in_streamlit() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        return get_script_run_ctx(suppress_warning=True) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+if _running_in_streamlit():  # importing this module (tests, tooling) must not render the page
+    main()

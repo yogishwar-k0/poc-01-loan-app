@@ -1,17 +1,57 @@
 """Dynamic environment helpers — every value is resolved at call time, never at import."""
+import logging
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+# backend/app/config.py -> parents: app, backend, <repo root>
+REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEV_SECRET_KEY = "dev-insecure-secret-key-change-me"
+_warned_default_secret = False
+
+
+def load_environment() -> None:
+    """Load `.env.local` (private, gitignored) then `.env` (shared, committed).
+
+    Real environment variables win over both, and `.env.local` wins over `.env` (python-dotenv never overrides a
+    value that is already set, so the first file loaded takes precedence). Safe to call repeatedly.
+    """
+    load_dotenv(REPO_ROOT / ".env.local")
+    load_dotenv(REPO_ROOT / ".env")
+
+
+load_environment()
+
+
+def resolve_repo_path(value: str) -> str:
+    """Make a relative path absolute against the repo root, so it never depends on the working directory."""
+    path = Path(value)
+    return str(path if path.is_absolute() else REPO_ROOT / path)
 
 
 def get_database_url() -> str:
-    return os.getenv("DATABASE_URL", "sqlite:///./loan_app.db")
+    url = os.getenv("DATABASE_URL") or "sqlite:///./loan_app.db"
+    prefix = "sqlite:///"
+    if url.startswith(prefix):
+        target = url[len(prefix):]
+        # `sqlite:////abs/path` and `sqlite:///C:/abs/path` are absolute, `:memory:` has no file
+        if target and target != ":memory:" and not target.startswith("/") and not Path(target).is_absolute():
+            return prefix + (REPO_ROOT / target).as_posix()
+    return url
 
 
 def get_secret_key() -> str:
-    return os.getenv("SECRET_KEY", "dev-insecure-secret-key-change-me")
+    global _warned_default_secret
+    # `or`, not a getenv default: an empty `SECRET_KEY=` (the .env.local template) must not become an empty key
+    key = os.getenv("SECRET_KEY") or _DEV_SECRET_KEY
+    if key == _DEV_SECRET_KEY and not _warned_default_secret:
+        _warned_default_secret = True
+        logging.getLogger("app.config").warning(
+            "SECRET_KEY is not set: using the public dev-only default, so anyone can forge login tokens. "
+            "Set SECRET_KEY in .env.local (python -c \"import secrets; print(secrets.token_hex(32))\")."
+        )
+    return key
 
 
 def get_jwt_algorithm() -> str:

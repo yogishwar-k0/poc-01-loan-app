@@ -13,7 +13,9 @@ import sys
 from pathlib import Path
 
 # `streamlit run` puts only this script's folder on sys.path; `multi_agent`, `agent` and `ui_kit` live at the repo root.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_ROOT = str(Path(__file__).resolve().parents[1])
+if _ROOT not in sys.path:  # reruns re-execute this file; do not grow sys.path
+    sys.path.insert(0, _ROOT)
 
 import multi_agent  # noqa: E402,F401
 from multi_agent.agents.compliance_checker import REQUIRED_DOCS  # noqa: E402

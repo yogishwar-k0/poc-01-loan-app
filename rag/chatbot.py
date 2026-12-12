@@ -11,11 +11,14 @@ from pathlib import Path
 import streamlit as st
 
 # `streamlit run` puts only this script's folder on sys.path; `rag` and `ui_kit` live at the repo root.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_ROOT = str(Path(__file__).resolve().parents[1])
+if _ROOT not in sys.path:  # reruns re-execute this file; do not grow sys.path
+    sys.path.insert(0, _ROOT)
 
 from rag.config import chat_model, chroma_dir, embedding_model, short_model_name  # noqa: E402
 from rag.rag_chain import answer_question, build_rag_chain  # noqa: E402
-from rag.store import get_vectorstore  # noqa: E402
+from rag.config import google_api_key  # noqa: E402
+from rag.ingest import ensure_ingested, indexed_chunk_count  # noqa: E402
 from ui_kit import LOGO, LOGO_MARK, apply_theme, card, empty_state, page_header  # noqa: E402
 
 SAMPLE_QUESTIONS = [
@@ -37,16 +40,9 @@ def load_chain():
     return _cached_chain(chroma_dir(), chat_model(), embedding_model())
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def _cached_chunk_count(persist_dir: str) -> int:
-    return len(get_vectorstore().get(include=[])["ids"])
-
-
 def indexed_chunks() -> int:
-    count = _cached_chunk_count(chroma_dir())
-    if not count:
-        _cached_chunk_count.clear()  # re-check on the next run so a fresh ingest shows up immediately
-    return count
+    """Chunks in the vector store. Reads Chroma directly, so it needs no API key (unlike building the store object)."""
+    return indexed_chunk_count()
 
 
 def ask(question: str) -> None:
@@ -114,14 +110,22 @@ def main() -> None:
     page_header("Policy assistant", "Ask about eligibility, documents, timelines and fees. "
                 "Answers come only from the LAMS user manual.")
 
-    try:
-        chunks = indexed_chunks()
-    except Exception:  # noqa: BLE001
-        chunks = 0
-    if not chunks:
-        st.warning("The knowledge base is empty. Run `python rag/ingest.py` from the repo root, then reload.",
-                   icon=":material/info:")
+    if not google_api_key():
+        st.error("GOOGLE_API_KEY is not set. Add it to .env.local (see SETUP.md), then reload this page.",
+                 icon=":material/key:")
         return
+
+    chunks = indexed_chunks()
+    if not chunks:
+        # A fresh checkout has no chroma_db: build it once instead of asking the user to.
+        try:
+            with st.spinner("Building the knowledge base (first run only)…"):
+                chunks = ensure_ingested()
+            _cached_chain.clear()
+        except Exception as exc:  # noqa: BLE001
+            st.warning("The knowledge base could not be built. Check GOOGLE_API_KEY and network access, then run "
+                       f"`python rag/ingest.py` from the repo root. ({type(exc).__name__})", icon=":material/info:")
+            return
 
     if not st.session_state.messages and "pending_question" not in st.session_state:
         with card("welcome"):
@@ -139,4 +143,14 @@ def main() -> None:
         ask(question or pending)
 
 
-main()
+def _running_in_streamlit() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        return get_script_run_ctx(suppress_warning=True) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+if _running_in_streamlit():  # importing this module (tests, tooling) must not render the page
+    main()

@@ -1,7 +1,7 @@
 """Loan application lifecycle: creation, status workflow, documents and dashboard stats."""
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.applicant import Applicant
@@ -151,13 +151,23 @@ def update_status(
     if not override and not validate_status_transition(current, target):
         raise InvalidTransitionError(f"Invalid status transition from '{current.value}' to '{target.value}'")
 
-    application.status = target
-    # Set explicitly so updated_at changes even within the same second as creation.
-    application.updated_at = func.now()
-    application.status_history.append(
-        StatusHistory(old_status=current, new_status=target, changed_by=user.email, remarks=remarks)
-    )
     with db_span("update", "loan_applications"):
+        # Compare-and-set: the UPDATE only matches while the status is still what was validated above, so two
+        # concurrent requests cannot both succeed and write contradictory history. updated_at is set explicitly
+        # so it changes even within the same second as creation.
+        claimed = db.execute(
+            update(LoanApplication)
+            .where(LoanApplication.id == application_id, LoanApplication.status == current)
+            .values(status=target, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:
+            db.rollback()
+            raise InvalidTransitionError(
+                "Invalid status transition: the application was changed by another request; reload and try again"
+            )
+        db.add(StatusHistory(application_id=application_id, old_status=current, new_status=target,
+                             changed_by=user.email, remarks=remarks))
         db.commit()
     return get_application(db, application_id)
 
