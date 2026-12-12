@@ -624,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *ALL 5 PHASES IMPLEMENTED. 108/114 tests pass (Phases 1-5, including regressions). The only 6 failures are LangSmith trace checks (P2 OBS-01/04, P3 E2E-06, P4 OBS-01/02, P5 E2E-04), blocked by a LangSmith key that returns 403. Remaining step: replace that key and re-run*
+- **Current Status:** *ALL 5 PHASES COMPLETE AND LIVE-VERIFIED: 114/114 tests pass (Phases 1-5, JUnit tests=114, failures=0) against live Gemini and LangSmith*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -748,9 +748,13 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
       - Phase 5 alone: 24 of 25 contract cases pass (E2E-04 needs LangSmith), plus the 3 extras.
       - A live probe covered 5 profiles (a strong personal loan, a home loan with no documents, the weak applicant, a fully documented home loan and a missing application) and the decisions matched the rules. The CLI was run as a real subprocess (exit 0 and 1), and `streamlit run multi_agent/main.py` booted healthy.
       - **P5 E2E-04 has never run against LangSmith.** The run and per-agent trace names (`evaluate_loan_application`, `data_collector`, `risk_assessor`, `compliance_checker`, `decision_maker`) are unverified until a working key is available.
-- **Next Step (the only remaining work):**
-  1. Put a working LangSmith key in `.env` (a Personal Access Token from Settings > API Keys, plus `LANGSMITH_WORKSPACE_ID` if it is org-scoped), then re-run the full gate: `pytest tests/phase1 tests/phase2 tests/phase3 tests/phase4 tests/phase5 -v --junitxml=results/phase5-results.xml`. The target is 114/114. If a trace test fails after that, check the run names and the `session_id` metadata first.
-  2. Optional follow-ups: decide whether unverified KYC should block approval (see the Phase 5 rules above), and add a date of birth to applicants if a real age check is wanted.
+  - **LangSmith resolved (2026-12-12):** the 6 trace checks failed only because the account is in LangSmith's **APAC region** (`apac.smith.langchain.com`), and the key was being sent to the US endpoint, which answers 403. The key itself was valid (HTTP 200 on `https://apac.api.smith.langchain.com`). Fix: `LANGCHAIN_ENDPOINT=https://apac.api.smith.langchain.com` in `.env`; no code change. `.env.example` now documents the US/EU/APAC endpoints. **If a new machine gets 403 on every LangSmith call, check the region first.**
+    - Final gate: `pytest tests/phase1 tests/phase2 tests/phase3 tests/phase4 tests/phase5 -v --junitxml=results/phase5-results.xml` -> **114 passed, 0 failed (about 5.8 min)**.
+    - The three trace checks that had never run now pass against real LangSmith: P2 OBS-04, P4 OBS-02 (`session_id` run metadata) and P5 E2E-04 (a run for `evaluate_loan_application` and each of the four agents).
+- **Next Step:** none required. Optional follow-ups:
+  1. Decide whether unverified KYC should block approval (see the Phase 5 rules above).
+  2. Add a date of birth to applicants if a real age check is wanted.
+  3. If your Gemini plan allows more than 15 requests per minute per model, raise `GEMINI_REQUESTS_PER_MINUTE` in `.env` to shorten the full run.
 
 ---
 

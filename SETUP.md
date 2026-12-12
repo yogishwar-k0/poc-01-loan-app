@@ -83,6 +83,10 @@ streamlit run frontend_streamlit\app.py
 pytest tests\phase1\ -v --junitxml=results\phase1-results.xml
 ```
 
+> **LangSmith region:** set `LANGCHAIN_ENDPOINT` to the region your LangSmith account lives in (the host you log in at):
+> US `https://api.smith.langchain.com`, EU `https://eu.api.smith.langchain.com`, APAC `https://apac.api.smith.langchain.com`.
+> A valid key sent to the wrong region returns 403 on every call.
+
 ### Phase 2 — RAG Q&A Chatbot
 Needs `GOOGLE_API_KEY` and `LANGCHAIN_API_KEY` in `.env` and direct access to `generativelanguage.googleapis.com`.
 The Wipro work laptop's Zscaler policy blocks the "Generative AI and ML Applications" category, so run Phase 2 on
