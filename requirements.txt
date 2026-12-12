@@ -25,4 +25,7 @@ langsmith>=0.4
 langchain-classic>=1.0
 requests>=2.32
 
-# Phases 4-5 dependencies are added when those phases are implemented.
+# Phase 4 — FastMCP server + chat
+fastmcp>=2.0
+
+# Phase 5 dependencies are added when that phase is implemented.

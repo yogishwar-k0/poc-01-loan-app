@@ -71,12 +71,13 @@ def _seed(base: str) -> dict:
             "under_review_application_id": home["id"]}
 
 
-@pytest.fixture(scope="session")
-def running_api(tmp_path_factory):
-    """A live Phase 1 API on a free local port, seeded with test data (AGENTS.md section 10.3).
+def serve_seeded_api(tmp_path_factory):
+    """Generator behind `running_api`: a live Phase 1 API on a free local port, seeded with test data.
 
-    Uses its own FastAPI app instance and SQLite file, so it never touches loan_app.db or the
-    Phase 1 test overrides. Sets API_BASE_URL and API_JWT_TOKEN for the session.
+    Uses its own FastAPI app instance and SQLite file, so it never touches loan_app.db or the Phase 1 test
+    overrides. Sets API_BASE_URL and API_JWT_TOKEN while it runs and restores them afterwards. Suites that
+    write data (Phase 4+) override `running_api` with their own instance so they cannot disturb the exact
+    counts other suites assert on.
     """
     import uvicorn
     from sqlalchemy.orm import sessionmaker
@@ -123,3 +124,9 @@ def running_api(tmp_path_factory):
     server.should_exit = True
     thread.join(timeout=10)
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def running_api(tmp_path_factory):
+    """A live, seeded Phase 1 API (AGENTS.md section 10.3), shared by the read-only suites."""
+    yield from serve_seeded_api(tmp_path_factory)

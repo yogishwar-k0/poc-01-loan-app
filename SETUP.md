@@ -104,10 +104,19 @@ pytest tests\phase1 tests\phase2 tests\phase3 -v --junitxml=results\phase3-resul
 
 ### Phase 4 — FastMCP Server + Stateful Chat Interface
 ```powershell
-# Ensure Phase 1 API is running on port 8000
+# Chat UI: start the Phase 1 API on port 8000 first, then sign in from the sidebar
 streamlit run mcp_server\chat_interface.py
-pytest tests\phase4\ -v --junitxml=results\phase4-results.xml
+
+# The MCP server itself (for any MCP client such as Claude Desktop); needs API_BASE_URL / API_JWT_TOKEN
+python -m mcp_server.mcp_app            # stdio
+python -m mcp_server.mcp_app --http     # http://127.0.0.1:8080/mcp  (MCP_SERVER_HOST / MCP_SERVER_PORT)
+
+# Tests are self-contained: Phase 4 starts its own seeded API (its tests submit and update applications)
+pytest tests\phase1 tests\phase2 tests\phase3 tests\phase4 -v --junitxml=results\phase4-results.xml
 ```
+Gemini's free tier allows 15 chat requests per minute per model, and a chat turn makes several. Every chat call
+waits in one shared limiter (`GEMINI_REQUESTS_PER_MINUTE`, default 12; `0` disables it), so the full suite takes
+a few minutes instead of failing with 429s. Raise it if your plan allows more.
 
 ### Phase 5 — LangGraph Multi-Agent Underwriting Pipeline
 ```powershell

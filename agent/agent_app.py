@@ -4,19 +4,18 @@ Run from the repo root with the Phase 1 API running:  streamlit run agent/agent_
 The agent reads live applications through the API and answers policy questions from the manual.
 Look and feel come from ui_kit (AGENTS.md section 12).
 """
-import os
 import sys
 import uuid
 from pathlib import Path
 
-import requests
 import streamlit as st
 
 # `streamlit run` puts only this script's folder on sys.path; `agent`, `rag` and `ui_kit` live at the repo root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agent.agent import build_agent, run_agent  # noqa: E402
-from agent.config import agent_model, api_base, api_token  # noqa: E402
+from agent.config import agent_model  # noqa: E402
+from agent.ui_shared import render_api_status  # noqa: E402
 from ui_kit import LOGO, LOGO_MARK, apply_theme, card, empty_state, page_header  # noqa: E402
 
 SAMPLE_QUERIES = [
@@ -40,46 +39,6 @@ HISTORY_TURNS = 3  # recent exchanges passed to the agent so follow-ups ("and it
 def _cached_agent(model: str):
     # The argument only keys the cache, so a model change builds a fresh agent.
     return build_agent()
-
-
-def _api_root() -> str:
-    return api_base().removesuffix("/api/v1")
-
-
-@st.cache_data(ttl=15, show_spinner=False)
-def connection_status(base: str, token: str) -> str:
-    """'ok', 'offline' or 'unauthorized'. Cached briefly; keyed on the settings that affect it."""
-    try:
-        requests.get(f"{base.removesuffix('/api/v1')}/health", timeout=3).raise_for_status()
-    except requests.RequestException:
-        return "offline"
-    if not token:
-        return "unauthorized"
-    try:
-        me = requests.get(f"{base}/auth/me", headers={"Authorization": f"Bearer {token}"}, timeout=3)
-    except requests.RequestException:
-        return "offline"
-    return "ok" if me.ok else "unauthorized"
-
-
-def sign_in_form() -> None:
-    with st.form("api-sign-in"):
-        st.caption("Sign in to the loan API so the agent can read live applications.")
-        email = st.text_input("Email")
-        password = st.text_input("Password", type="password")
-        if st.form_submit_button("Sign in", width="stretch"):
-            try:
-                response = requests.post(f"{api_base()}/auth/login", json={"email": email, "password": password},
-                                         timeout=10)
-            except requests.RequestException:
-                st.error("The loan API is not reachable.", icon=":material/error:")
-                return
-            if response.ok:
-                # Tools read API_JWT_TOKEN at call time, so this takes effect immediately.
-                os.environ["API_JWT_TOKEN"] = response.json()["access_token"]
-                connection_status.clear()
-                st.rerun()
-            st.error("Sign-in failed. Check the email and password.", icon=":material/error:")
 
 
 def _agent_input(question: str) -> str:
@@ -130,17 +89,9 @@ def main() -> None:
     st.logo(LOGO, icon_image=LOGO_MARK, size="large")
     st.session_state.setdefault("messages", [])
     st.session_state.setdefault("session_id", uuid.uuid4().hex[:8])
-    status = connection_status(api_base(), api_token())
 
     with st.sidebar:
-        if status == "ok":
-            st.success("Connected to the loan API", icon=":material/check_circle:")
-        elif status == "offline":
-            st.error(f"Loan API offline at {_api_root()}. Start it with "
-                     "`uvicorn app.main:app --app-dir backend --port 8000`.", icon=":material/cloud_off:")
-        else:
-            st.warning("Not signed in to the loan API.", icon=":material/lock:")
-            sign_in_form()
+        render_api_status()
         st.caption("Try asking")
         for q in SAMPLE_QUERIES:
             if st.button(q, key=f"sample_{q}", width="stretch", type="tertiary"):

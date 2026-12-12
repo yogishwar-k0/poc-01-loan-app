@@ -5,6 +5,7 @@ import agent  # noqa: F401  (puts the Phase 1 backend on sys.path)
 from agent.config import LANGSMITH_PROJECT, agent_model, google_api_key
 from agent.prompts import REACT_PROMPT
 from agent.tools import TOOLS
+from rag.config import chat_rate_limiter
 
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
@@ -19,7 +20,9 @@ PARSING_ERROR_HINT = (
 
 
 def build_agent() -> AgentExecutor:
-    llm = ChatGoogleGenerativeAI(model=agent_model(), google_api_key=google_api_key(), temperature=0)
+    llm = ChatGoogleGenerativeAI(
+        model=agent_model(), google_api_key=google_api_key(), temperature=0, rate_limiter=chat_rate_limiter(),
+    )
     react_agent = create_react_agent(llm, TOOLS, REACT_PROMPT)
     return AgentExecutor(
         agent=react_agent,

@@ -44,5 +44,27 @@ def chunk_overlap() -> int:
     return int(os.getenv("CHUNK_OVERLAP", "50"))
 
 
+_limiters: dict = {}
+
+
+def chat_rate_limiter():
+    """One client-side limiter shared by every Gemini chat call in the process (None = disabled).
+
+    The free tier allows 15 generate requests per minute per model, and a ReAct turn makes several, so
+    calls wait their turn here instead of failing with 429. Set GEMINI_REQUESTS_PER_MINUTE to your plan's
+    limit (0 disables the limiter).
+    """
+    from langchain_core.rate_limiters import InMemoryRateLimiter
+
+    per_minute = float(os.getenv("GEMINI_REQUESTS_PER_MINUTE", "12"))
+    if per_minute <= 0:
+        return None
+    if per_minute not in _limiters:
+        _limiters[per_minute] = InMemoryRateLimiter(
+            requests_per_second=per_minute / 60, check_every_n_seconds=0.1, max_bucket_size=3,
+        )
+    return _limiters[per_minute]
+
+
 def short_model_name(name: str) -> str:
     return name.removeprefix("models/")

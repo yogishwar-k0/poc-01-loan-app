@@ -624,7 +624,7 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
 
 ## 11. Current Handoff Status & Next Step
 
-- **Current Status:** *Phase 3 COMPLETE: 57/60 for Phases 1-3 (the only failures are 3 LangSmith checks blocked by a key returning 403). Awaiting approval to start Phase 4*
+- **Current Status:** *Phase 4 COMPLETE: 81/86 for Phases 1-4. The only failures are 5 LangSmith trace checks (P2 OBS-01/04, P3 E2E-06, P4 OBS-01/02), blocked by a key that returns 403. Awaiting approval to start Phase 5*
 - **Completed So Far:**
   - Initialized portable Git repository on `main`; `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, `.env.example`, `SETUP.md`.
   - **Phase 1 (2026-12-11, Claude Opus 5.5, personal laptop, Python 3.14.6):**
@@ -697,9 +697,35 @@ Every node MUST preserve prior keys via `{**state, ...}`, append to `messages`, 
     - **Verification:** `pytest tests/phase1 tests/phase2 tests/phase3 --junitxml=results/phase3-results.xml` gave **57 passed, 3 failed** (60 tests). The 3 failures are P2 OBS-01/04 and P3 E2E-06, all LangSmith `403`.
       - A probe of 7 live queries showed correct tools, no parse errors and 1–18 s per answer. It covered a status lookup, a multi-tool record + policy question, a pending-review count, a vague query, a two-hop applicant credit score, a missing ID and an off-topic question.
       - A Streamlit `AppTest` run checked the offline, signed-out, sign-in, sample-question and history-dependent follow-up states, with no exceptions.
+  - **Phase 4 (2026-12-12, Claude Sonnet 5.5, personal laptop, Python 3.14.6):**
+    - `requirements.txt` adds `fastmcp>=2.0` (installed 4.2.9; its `@mcp.tool()` returns the plain function, but the code does not rely on that).
+    - `mcp_server/`:
+      - `mcp_app.py`: `mcp = FastMCP(...)`.
+        - The 6 tools are plain functions in `TOOL_FUNCTIONS`, registered with `mcp.tool()(fn)` without rebinding the names, so they are both discoverable and directly callable.
+        - `_api(...)` reads `API_BASE_URL` / `API_JWT_TOKEN` at call time and wraps each call in an `mcp.tool_invoke` span (`mcp.tool_name`, `mcp.session_id`, `mcp.input`, `mcp.success`) plus an `mcp.response` span.
+        - Errors come back as `{"error": ..., "status_code": ...}` and never raise: 401, 403 (RBAC), 404, 422 (messages flattened) and API unreachable.
+        - `python -m mcp_server.mcp_app [--http]` serves for real. `--http` uses `MCP_SERVER_HOST` / `MCP_SERVER_PORT` at `/mcp`; I verified `list_tools` and `call_tool` over HTTP with a fastmcp `Client`.
+        - `current_session_id` is a ContextVar the chat sets, so tool spans and logs carry the conversation's `session_id`.
+      - `mcp_client.py`: `MCP_TOOLS` (6 `LenientStructuredTool`s with pydantic arg schemas, exact MCP names).
+        - A text ReAct agent sends one string as `Action Input`, but stock `StructuredTool` validates it against the first field only, so multi-argument tools fail.
+        - `_parse_input` first coerces JSON, a Python-literal dict, `key=value` pairs or a bare scalar (`"application 5"` -> 5) into the argument dict.
+        - Validation errors become an `{"error": ...}` observation, not an exception. Observations are JSON, capped at 6000 chars.
+      - `chat_interface.py`: `build_executor()` (ReAct over `MCP_TOOLS`, `max_iterations=8`), `SESSION_HISTORIES`, `new_session_id()` (8 hex chars) and `@traceable process_message(...)`.
+        - `process_message` injects the last 4 exchanges, handles empty input, and logs `chat_message_received` / `chat_message_processed` with `session_id`, `poc_id`, `phase=4`.
+        - It emits `chat.message` and `mcp.response` spans, and passes `config={metadata, tags=["session:<id>"]}` to the executor.
+        - It returns a friendly `{"output", "error"}` if the model is down, and does not store that turn in history.
+        - The UI (`run_ui`) shows API status and inline sign-in (shared `agent/ui_shared.py`, also used by the Phase 3 UI), samples, tool-step expanders (labelled Status update, Application lookup, ...), session ID and New conversation.
+      - The system prompt makes writes explicit. The agent must ask for missing submit fields, must ask for a reason before rejecting, and must not retry a refused change with other values. The API enforces RBAC anyway.
+    - **Bug caught by driving the UI, not by the contract tests:** `streamlit run` re-executes the script on every rerun, so the module-level `SESSION_HISTORIES` was recreated each time and follow-ups ("Approve it") lost their context in the UI. The file now delegates to its normally imported copy when `__name__ == "__main__"` under Streamlit. `tests/phase4/test_ui_regression.py` (an extra test, not in the 25) reproduces it with `AppTest` and a stub model. It fails without the fix and passes with it.
+    - **Gemini free-tier rate limit (found live):** 15 generate requests/min/model; a ReAct turn makes 2+ calls and a policy search adds one, so a compound chat query returned `GoogleRateLimitError`. `rag/config.py::chat_rate_limiter()` is one shared `InMemoryRateLimiter` (`GEMINI_REQUESTS_PER_MINUTE`, default 12, 0 disables) passed to every `ChatGoogleGenerativeAI` (Phase 2 chain, Phase 3 agent and summarizer, Phase 4 chat). Calls are paced about 5 s apart, the full 86-test run takes about 4.7 min, and no 429s occurred.
+    - **Test infrastructure:** `tests/conftest.py::serve_seeded_api` is now a reusable generator behind `running_api`. `tests/phase4/conftest.py` overrides `running_api` with its own seeded API, because Phase 4 tests submit, update and upload data and must not disturb Phase 3's exact-count assertions.
+    - **Verification:** `pytest tests/phase1 tests/phase2 tests/phase3 tests/phase4 --junitxml=results/phase4-results.xml` -> **81 passed, 5 failed (86 tests)**. All 5 failures are LangSmith `403`. Phase 4 alone: 23 of 25 contract cases pass, plus the regression test.
+      - Live probe: "Show application 2" then "Approve it" resolved the pronoun and approved application 2. Rejecting a `submitted` application was refused by the API and explained. Empty input was handled.
+      - Chat UI via `AppTest`: offline, signed-out, sign-in, sample, a write action, and New conversation clearing the history. No exceptions.
+      - **P4 OBS-01/02 have never run against LangSmith.** The code that sets `session_id` run metadata (`_tag_run` plus the executor `config`) is unverified until a working key is available.
 - **Next Step:**
-  1. Phase 4 (§7, §9.4): FastMCP server with 6 tools, the LangChain adapters, and a stateful Streamlit chat. The gate is `pytest tests/phase1 ... tests/phase4 --junitxml=results/phase4-results.xml`.
-  2. With a working LangSmith key (Personal Access Token, plus `LANGSMITH_WORKSPACE_ID` if org-scoped): re-run P2 OBS-01/04 and P3 E2E-06.
+  1. Phase 5 (§8, §9.5): LangGraph multi-agent underwriting. The gate is `pytest tests/phase1 ... tests/phase5 --junitxml=results/phase5-results.xml`.
+  2. With a working LangSmith key (Personal Access Token, plus `LANGSMITH_WORKSPACE_ID` if org-scoped): re-run P2 OBS-01/04, P3 E2E-06 and P4 OBS-01/02. Also confirm that P4 runs show `session_id`.
 
 ---
 

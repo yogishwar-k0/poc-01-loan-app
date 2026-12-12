@@ -1,6 +1,7 @@
 """Context compression for long tool outputs (span `agent.summarize`)."""
 import agent  # noqa: F401  (puts the Phase 1 backend on sys.path)
 from agent.config import agent_model, google_api_key
+from rag.config import chat_rate_limiter
 
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
@@ -34,7 +35,9 @@ def summarize_text(text: str) -> str:
     with tracer.start_as_current_span("agent.summarize") as span:
         span.set_attribute("summarize.input_length", len(text))
         try:
-            llm = ChatGoogleGenerativeAI(model=agent_model(), google_api_key=google_api_key(), temperature=0)
+            llm = ChatGoogleGenerativeAI(
+                model=agent_model(), google_api_key=google_api_key(), temperature=0, rate_limiter=chat_rate_limiter(),
+            )
             summary = _message_text(llm.invoke(SUMMARY_PROMPT.format(text=text)))
         except Exception as exc:  # noqa: BLE001  (summaries are best-effort)
             log.warning("summarize_failed", operation="summarize_text", status="error", error=str(exc)[:200])

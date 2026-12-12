@@ -2,7 +2,9 @@
 import time
 
 import rag  # noqa: F401  (puts the Phase 1 backend on sys.path)
-from rag.config import LANGSMITH_PROJECT, NO_ANSWER, chat_model, google_api_key, short_model_name, top_k
+from rag.config import (
+    LANGSMITH_PROJECT, NO_ANSWER, chat_model, chat_rate_limiter, google_api_key, short_model_name, top_k,
+)
 
 from app.utils.logging_config import get_logger
 from app.utils.otel_config import get_tracer
@@ -61,7 +63,9 @@ def build_rag_chain() -> tuple[Runnable, VectorStoreRetriever]:
     `{"question": ..., "docs": [...]}` so it can retrieve once and time each stage separately.
     """
     retriever = SafeRetriever(vectorstore=get_vectorstore(), search_type="similarity", search_kwargs={"k": top_k()})
-    llm = ChatGoogleGenerativeAI(model=chat_model(), google_api_key=google_api_key(), temperature=0.1)
+    llm = ChatGoogleGenerativeAI(
+        model=chat_model(), google_api_key=google_api_key(), temperature=0.1, rate_limiter=chat_rate_limiter(),
+    )
     prompt = ChatPromptTemplate.from_template(RAG_PROMPT_TEMPLATE)
 
     def prepare(inputs: str | dict) -> dict:
